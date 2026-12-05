@@ -25,6 +25,7 @@ import {
   type AudioCacheCapMB,
 } from '../stores/audioCacheSettingsStore';
 import { useAudioPlaybackSettingsStore } from '../stores/audioPlaybackSettingsStore';
+import { useDisplaySettingsStore } from '../stores/displaySettingsStore';
 import type { ReviewMode } from '../db/schema';
 import { getAudioCacheUsage } from '../db/localRepo';
 import {
@@ -1347,6 +1348,8 @@ function DataSection() {
         </div>
       </SectionCard>
 
+      <PronunciationCard />
+
       <AudioPlaybackCard />
 
       {/* Offline audio cache */}
@@ -1391,6 +1394,26 @@ function DataSection() {
         )}
       </SectionCard>
     </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// Pronunciation
+// ────────────────────────────────────────────────────────────
+
+function PronunciationCard() {
+  const showBeijing = useDisplaySettingsStore((s) => s.showBeijing);
+  const setShowBeijing = useDisplaySettingsStore((s) => s.setShowBeijing);
+  return (
+    <SectionCard
+      title="Pronunciation"
+      description="Under a sentence's pinyin, also show how it is often said in Beijing: 儿化 (一点 → 一点儿) and 这儿/那儿/哪儿 for 这里/那里/哪里. Only appears on sentences where it differs."
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">Show Beijing pronunciation</span>
+        <Toggle checked={showBeijing} onChange={setShowBeijing} />
+      </div>
+    </SectionCard>
   );
 }
 

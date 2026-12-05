@@ -7,6 +7,7 @@ import { sentenceMasteryFromCards, sentenceMasteryForMode, groupCardsBySentence 
 import type { ReviewMode } from '../db/schema';
 import { TokenSpan } from '../components/TokenSpan';
 import { PinyinDisplay } from '../components/PinyinDisplay';
+import { BeijingLine } from '../components/BeijingLine';
 import { MeaningCard } from '../components/MeaningCard';
 import { ClickableEnglish } from '../components/ClickableEnglish';
 import { TagInput } from '../components/TagInput';
@@ -337,6 +338,7 @@ export function BrowsePage() {
                         basePinyin={s.pinyin}
                         chinese={s.chinese}
                       />
+                      <BeijingLine tokens={tokens} className="mt-1" />
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {tokens.map((t) => (

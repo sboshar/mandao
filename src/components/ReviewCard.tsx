@@ -3,6 +3,7 @@ import type { Sentence, SentenceToken, Meaning } from '../db/schema';
 import * as repo from '../db/repo';
 import { getTokensForSentence, updateSentenceTags } from '../services/ingestion';
 import { TokenSpan } from './TokenSpan';
+import { BeijingLine } from './BeijingLine';
 import { PinyinDisplay } from './PinyinDisplay';
 import { SentenceAudioControls } from './SentenceAudioControls';
 import { SentenceUsagePanel } from './SentenceUsagePanel';
@@ -777,6 +778,7 @@ export function ReviewCard() {
                         chinese={sentence.chinese}
                     className="text-base"
                   />
+                  <BeijingLine tokens={tokens} className="mt-1" />
                 </div>
               )}
 
