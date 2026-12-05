@@ -39,6 +39,14 @@ describe('beijingVariant', () => {
     });
   });
 
+  it('says 今儿/明儿/昨儿 for 今天/明天/昨天', () => {
+    expect(render([tok('今天', 'jīn tiān'), tok('太', 'tài'), tok('热', 'rè'), tok('了', 'le')])).toEqual({
+      hanzi: '今儿太热了',
+      pinyin: 'jīnr tài rè le',
+    });
+    expect(render([tok('明天', 'míng tiān'), tok('见', 'jiàn')])?.pinyin).toBe('míngr jiàn');
+  });
+
   it('applies the hand-checked words CC-CEDICT does not mark', () => {
     expect(render([tok('我们', 'wǒ men'), tok('玩', 'wán'), tok('吧', 'ba')])?.hanzi).toBe('我们玩儿吧');
     expect(render([tok('等', 'děng'), tok('一会', 'yí huì')])?.pinyin).toBe('děng yí huìr');

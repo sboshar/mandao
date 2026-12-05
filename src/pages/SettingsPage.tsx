@@ -1402,29 +1402,16 @@ function DataSection() {
 // ────────────────────────────────────────────────────────────
 
 function PronunciationCard() {
-  const showBeijing = useDisplaySettingsStore((s) => s.showBeijing);
-  const setShowBeijing = useDisplaySettingsStore((s) => s.setShowBeijing);
-  const beijingVoice = useDisplaySettingsStore((s) => s.beijingVoice);
-  const setBeijingVoice = useDisplaySettingsStore((s) => s.setBeijingVoice);
+  const beijingMode = useDisplaySettingsStore((s) => s.beijingMode);
+  const setBeijingMode = useDisplaySettingsStore((s) => s.setBeijingMode);
   return (
     <SectionCard
       title="Pronunciation"
-      description="Under a sentence's pinyin, also show how it is often said in Beijing: 儿化 (一点 → 一点儿) and 这儿/那儿/哪儿 for 这里/那里/哪里. Only appears on sentences where it differs."
+      description="Beijing accent: pinyin and the generated voice use the Beijing form, with 儿化 (一点 → 一点儿) and 这儿, 今儿 for 这里, 今天. Same as the 京 button beside a sentence. Recordings play as recorded."
     >
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">Show Beijing pronunciation</span>
-          <Toggle checked={showBeijing} onChange={setShowBeijing} />
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <span className="text-sm font-medium">Generated voice reads the Beijing form</span>
-            <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-              Only the default voice changes; your recordings play as recorded. Listen mode stays standard.
-            </p>
-          </div>
-          <Toggle checked={beijingVoice} onChange={setBeijingVoice} />
-        </div>
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">Beijing accent</span>
+        <Toggle checked={beijingMode} onChange={setBeijingMode} />
       </div>
     </SectionCard>
   );

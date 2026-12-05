@@ -5,20 +5,15 @@ const STORAGE_KEY = 'mandao_display_settings';
 
 export interface DisplaySettings {
   /**
-   * Show the Beijing (儿化) form under a sentence's pinyin, on sentences where
-   * it differs. On by default: it only appears where there is something to
-   * show, and a learner who never sees it never learns it exists.
+   * Beijing accent: show a sentence's pinyin in its Beijing form (erhua,
+   * 这儿/那儿/哪儿) and have the generated voice read it that way. One global
+   * switch, toggled from the 京 button beside any sentence that has a Beijing
+   * form. Off by default; recordings always play as recorded.
    */
-  showBeijing: boolean;
-  /**
-   * Have the generated voice read the Beijing form where there is one. Off by
-   * default: recordings are unaffected, and a learner should choose to hear a
-   * regional form rather than meet it unannounced.
-   */
-  beijingVoice: boolean;
+  beijingMode: boolean;
 }
 
-const DEFAULTS: DisplaySettings = { showBeijing: true, beijingVoice: false };
+const DEFAULTS: DisplaySettings = { beijingMode: false };
 
 function load(): DisplaySettings {
   try {
@@ -26,8 +21,7 @@ function load(): DisplaySettings {
     if (!raw) return { ...DEFAULTS };
     const parsed = JSON.parse(raw) as Partial<DisplaySettings>;
     return {
-      showBeijing: typeof parsed.showBeijing === 'boolean' ? parsed.showBeijing : DEFAULTS.showBeijing,
-      beijingVoice: typeof parsed.beijingVoice === 'boolean' ? parsed.beijingVoice : DEFAULTS.beijingVoice,
+      beijingMode: typeof parsed.beijingMode === 'boolean' ? parsed.beijingMode : DEFAULTS.beijingMode,
     };
   } catch {
     return { ...DEFAULTS };
@@ -35,31 +29,25 @@ function load(): DisplaySettings {
 }
 
 interface DisplaySettingsState extends DisplaySettings {
-  setShowBeijing: (v: boolean) => void;
-  setBeijingVoice: (v: boolean) => void;
+  setBeijingMode: (v: boolean) => void;
 }
 
-export const useDisplaySettingsStore = create<DisplaySettingsState>((set, get) => {
-  const persist = (patch: Partial<DisplaySettings>) => {
-    const { showBeijing, beijingVoice } = { ...get(), ...patch };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ showBeijing, beijingVoice }));
-    set(patch);
-  };
-  return {
-    ...load(),
-    setShowBeijing: (showBeijing) => persist({ showBeijing }),
-    setBeijingVoice: (beijingVoice) => persist({ beijingVoice }),
-  };
-});
+export const useDisplaySettingsStore = create<DisplaySettingsState>((set) => ({
+  ...load(),
+  setBeijingMode: (beijingMode) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ beijingMode }));
+    set({ beijingMode });
+  },
+}));
 
 /**
  * The text the generated voice should read for a sentence: the Beijing form
- * when the voice setting is on and the sentence has one, otherwise the
+ * when Beijing accent is on and the sentence has one, otherwise the
  * sentence itself. Recordings are not affected; this is only the TTS text.
  */
 export function useSpeechText(chinese: string, tokens: { surfaceForm: string; pinyinSandhi: string; position?: number }[]): string {
-  const beijingVoice = useDisplaySettingsStore((s) => s.beijingVoice);
-  if (!beijingVoice) return chinese;
+  const on = useDisplaySettingsStore((s) => s.beijingMode);
+  if (!on) return chinese;
   const ordered = [...tokens].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   return beijingSentenceText(chinese, ordered) ?? chinese;
 }

@@ -3,7 +3,7 @@ import type { Sentence, SentenceToken, Meaning } from '../db/schema';
 import * as repo from '../db/repo';
 import { getTokensForSentence, updateSentenceTags } from '../services/ingestion';
 import { TokenSpan } from './TokenSpan';
-import { BeijingLine } from './BeijingLine';
+import { SentencePinyin } from './SentencePinyin';
 import { useSpeechText } from '../stores/displaySettingsStore';
 import { PinyinDisplay } from './PinyinDisplay';
 import { SentenceAudioControls } from './SentenceAudioControls';
@@ -777,13 +777,13 @@ export function ReviewCard() {
 
               {!isPyToEnZh && (
                 <div className="text-center">
-                  <PinyinDisplay
+                  <SentencePinyin
                     pinyin={sentence.pinyinSandhi}
                     basePinyin={sentence.pinyin}
                         chinese={sentence.chinese}
                     className="text-base"
+                    tokens={tokens}
                   />
-                  <BeijingLine tokens={tokens} className="mt-1" />
                 </div>
               )}
 

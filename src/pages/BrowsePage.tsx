@@ -6,8 +6,7 @@ import { getTokensForSentence, updateSentenceTags, getAllTags, deleteSentence, d
 import { sentenceMasteryFromCards, sentenceMasteryForMode, groupCardsBySentence } from '../services/srs';
 import type { ReviewMode } from '../db/schema';
 import { TokenSpan } from '../components/TokenSpan';
-import { PinyinDisplay } from '../components/PinyinDisplay';
-import { BeijingLine } from '../components/BeijingLine';
+import { SentencePinyin } from '../components/SentencePinyin';
 import { useSpeechText } from '../stores/displaySettingsStore';
 import { MeaningCard } from '../components/MeaningCard';
 import { ClickableEnglish } from '../components/ClickableEnglish';
@@ -337,12 +336,12 @@ export function BrowsePage() {
                     }}
                   >
                     <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>
-                      <PinyinDisplay
+                      <SentencePinyin
                         pinyin={s.pinyinSandhi}
                         basePinyin={s.pinyin}
                         chinese={s.chinese}
-                      />
-                      <BeijingLine tokens={tokens} className="mt-1" />
+                    tokens={tokens}
+                  />
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {tokens.map((t) => (

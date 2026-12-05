@@ -1,6 +1,7 @@
 /**
- * Beijing-style rendering of a sentence: 儿化 (erhua) and the 这儿/那儿/哪儿
- * forms Beijing speakers use where standard Mandarin writes 这里/那里/哪里.
+ * Beijing-style rendering of a sentence: 儿化 (erhua), and the 这儿/那儿/哪儿
+ * and 今儿/明儿/昨儿 forms Beijing speakers use where standard Mandarin writes
+ * 这里/那里/哪里 and 今天/明天/昨天.
  *
  * DERIVED, NEVER STORED. The variant is computed from a sentence's existing
  * tokens at display time, so it applies to every sentence already in the deck
@@ -48,6 +49,10 @@ const SUBSTITUTIONS: Record<string, { hanzi: string; pinyin: string }> = {
   这里: { hanzi: '这儿', pinyin: 'zhèr' },
   那里: { hanzi: '那儿', pinyin: 'nàr' },
   哪里: { hanzi: '哪儿', pinyin: 'nǎr' },
+  // Days: Beijing says 今儿 / 明儿 / 昨儿 (often 今儿个) for 今天 / 明天 / 昨天.
+  今天: { hanzi: '今儿', pinyin: 'jīnr' },
+  明天: { hanzi: '明儿', pinyin: 'míngr' },
+  昨天: { hanzi: '昨儿', pinyin: 'zuór' },
 };
 
 /**
