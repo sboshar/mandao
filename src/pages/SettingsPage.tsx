@@ -27,6 +27,7 @@ import {
   type AudioCacheCapMB,
 } from '../stores/audioCacheSettingsStore';
 import { useAudioPlaybackSettingsStore } from '../stores/audioPlaybackSettingsStore';
+import { useDisplaySettingsStore } from '../stores/displaySettingsStore';
 import type { ReviewMode } from '../db/schema';
 import { getAudioCacheUsage } from '../db/localRepo';
 import {
@@ -1508,6 +1509,8 @@ function DataSection() {
         </div>
       </SectionCard>
 
+      <PronunciationCard />
+
       <AudioPlaybackCard />
 
       {/* Offline audio cache */}
@@ -1552,6 +1555,26 @@ function DataSection() {
         )}
       </SectionCard>
     </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// Pronunciation
+// ────────────────────────────────────────────────────────────
+
+function PronunciationCard() {
+  const beijingMode = useDisplaySettingsStore((s) => s.beijingMode);
+  const setBeijingMode = useDisplaySettingsStore((s) => s.setBeijingMode);
+  return (
+    <SectionCard
+      title="Pronunciation"
+      description="Beijing accent: pinyin and the generated voice use the Beijing form, with 儿化 (一点 → 一点儿) and 这儿, 今儿 for 这里, 今天. Same as the 京 button beside a sentence. Recordings play as recorded."
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">Beijing accent</span>
+        <Toggle checked={beijingMode} onChange={setBeijingMode} />
+      </div>
+    </SectionCard>
   );
 }
 

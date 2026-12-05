@@ -6,7 +6,8 @@ import { getTokensForSentence, updateSentenceTags, getAllTags, deleteSentence, d
 import { sentenceMasteryFromCards, sentenceMasteryForMode, groupCardsBySentence } from '../services/srs';
 import type { ReviewMode } from '../db/schema';
 import { TokenSpan } from '../components/TokenSpan';
-import { PinyinDisplay } from '../components/PinyinDisplay';
+import { SentencePinyin } from '../components/SentencePinyin';
+import { useSpeechText } from '../stores/displaySettingsStore';
 import { MeaningCard } from '../components/MeaningCard';
 import { ClickableEnglish } from '../components/ClickableEnglish';
 import { TagInput } from '../components/TagInput';
@@ -72,6 +73,9 @@ export function BrowsePage() {
   const [sentences, setSentences] = useState<Sentence[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<TokenWithMeaning[]>([]);
+  const expandedChinese = sentences.find((x) => x.id === expandedId)?.chinese ?? '';
+  const expandedSpeech = useSpeechText(expandedChinese, tokens);
+  const expandedSpeechText = expandedChinese ? expandedSpeech : null;
   const [editingTagsId, setEditingTagsId] = useState<string | null>(null);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [filterTags, setFilterTags] = useState<string[]>([]);
@@ -332,11 +336,12 @@ export function BrowsePage() {
                     }}
                   >
                     <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>
-                      <PinyinDisplay
+                      <SentencePinyin
                         pinyin={s.pinyinSandhi}
                         basePinyin={s.pinyin}
                         chinese={s.chinese}
-                      />
+                    tokens={tokens}
+                  />
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {tokens.map((t) => (
@@ -408,7 +413,7 @@ export function BrowsePage() {
                       </div>
                     )}
                     <div className="mt-4 pt-3 flex justify-center" style={{ borderTop: '1px solid var(--border)' }}>
-                      <SentenceAudioControls sentenceId={s.id} text={s.chinese} />
+                      <SentenceAudioControls sentenceId={s.id} text={expandedSpeechText ?? s.chinese} />
                     </div>
                   </div>
                 )}

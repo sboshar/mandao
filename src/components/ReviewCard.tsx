@@ -3,6 +3,8 @@ import type { Sentence, SentenceToken, Meaning } from '../db/schema';
 import * as repo from '../db/repo';
 import { getTokensForSentence, updateSentenceTags } from '../services/ingestion';
 import { TokenSpan } from './TokenSpan';
+import { SentencePinyin } from './SentencePinyin';
+import { useSpeechText } from '../stores/displaySettingsStore';
 import { PinyinDisplay } from './PinyinDisplay';
 import { SentenceAudioControls } from './SentenceAudioControls';
 import { SentenceUsagePanel } from './SentenceUsagePanel';
@@ -51,6 +53,10 @@ export function ReviewCard() {
   const waitingUntil = useReviewStore((s) => s.waitingUntil());
   const [sentence, setSentence] = useState<Sentence | null>(null);
   const [tokens, setTokens] = useState<TokenWithMeaning[]>([]);
+  // What the generated voice reads on the answer side: the Beijing form when
+  // that voice setting is on. The front stays standard, since Listen mode
+  // checks what you type against the standard sentence.
+  const answerSpeechText = useSpeechText(sentence?.chinese ?? '', tokens);
   const [editingTags, setEditingTags] = useState(false);
   const [pendingRating, setPendingRating] = useState<number | null>(null);
   const [rateError, setRateError] = useState<string | null>(null);
@@ -794,11 +800,12 @@ export function ReviewCard() {
 
               {!isPyToEnZh && (
                 <div className="text-center">
-                  <PinyinDisplay
+                  <SentencePinyin
                     pinyin={sentence.pinyinSandhi}
                     basePinyin={sentence.pinyin}
                         chinese={sentence.chinese}
                     className="text-base"
+                    tokens={tokens}
                   />
                 </div>
               )}
@@ -806,7 +813,7 @@ export function ReviewCard() {
               <div className="text-center">
                 <SentenceAudioControls
                   sentenceId={sentence.id}
-                  text={sentence.chinese}
+                  text={answerSpeechText}
                   autoPlayKey={autoPlayKey}
                 />
               </div>
