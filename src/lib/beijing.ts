@@ -32,6 +32,11 @@ export interface BeijingSegment {
   pinyin: string;
   /** True where the Beijing form differs from the standard one. */
   changed: boolean;
+  /**
+   * How it changed: 'erhua' appends 儿 / r to the standard word, so only the
+   * ending is new; 'substitution' replaces the word (这里 → 这儿).
+   */
+  kind?: 'erhua' | 'substitution';
 }
 
 /**
@@ -95,7 +100,7 @@ export function beijingVariant(tokens: TokenLike[]): BeijingSegment[] | null {
     const sub = SUBSTITUTIONS[word];
     if (sub) {
       anyChanged = true;
-      return { ...sub, changed: true };
+      return { ...sub, changed: true, kind: 'substitution' };
     }
 
     // Already erhua, or the 儿 is the next token: nothing to add.
@@ -103,9 +108,34 @@ export function beijingVariant(tokens: TokenLike[]): BeijingSegment[] | null {
 
     if (CURATED_ERHUA.has(word) || cedictHasErhua(word)) {
       anyChanged = true;
-      return { hanzi: `${word}儿`, pinyin: addR(t.pinyinSandhi), changed: true };
+      return { hanzi: `${word}儿`, pinyin: addR(t.pinyinSandhi), changed: true, kind: 'erhua' };
     }
     return same;
   });
   return anyChanged ? segments : null;
+}
+
+/**
+ * The full sentence text in its Beijing form, for the voice to read, or null
+ * when nothing would change.
+ *
+ * Built by walking the original sentence rather than joining tokens, because
+ * tokens can leave out punctuation the voice needs for its pauses. Where the
+ * tokens do not line up with the sentence the standard text is kept: a voice
+ * reading a garbled sentence is worse than one reading the standard form.
+ */
+export function beijingSentenceText(chinese: string, tokens: TokenLike[]): string | null {
+  const segments = beijingVariant(tokens);
+  if (!segments) return null;
+  let out = '';
+  let pos = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const word = tokens[i].surfaceForm;
+    if (!word) continue;
+    const at = chinese.indexOf(word, pos);
+    if (at === -1) return null;
+    out += chinese.slice(pos, at) + segments[i].hanzi;
+    pos = at + word.length;
+  }
+  return out + chinese.slice(pos);
 }

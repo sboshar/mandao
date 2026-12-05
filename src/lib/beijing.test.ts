@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { beijingVariant, type TokenLike } from './beijing';
+import { beijingVariant, beijingSentenceText, type TokenLike } from './beijing';
 import { loadCedict } from './cedict';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -61,5 +61,18 @@ describe('beijingVariant', () => {
 
   it('returns null when nothing would change', () => {
     expect(beijingVariant([tok('他们', 'tā men'), tok('在', 'zài'), tok('图书馆', 'tú shū guǎn')])).toBeNull();
+  });
+});
+
+describe('beijingSentenceText', () => {
+  it('rewrites the sentence for the voice, keeping punctuation the tokens left out', () => {
+    expect(
+      beijingSentenceText('我只吃了一点。', [tok('我', 'wǒ'), tok('只', 'zhǐ'), tok('吃', 'chī'), tok('了', 'le'), tok('一点', 'yì diǎn')]),
+    ).toBe('我只吃了一点儿。');
+  });
+
+  it('returns null when nothing changes or the tokens do not line up', () => {
+    expect(beijingSentenceText('我很好', [tok('我', 'wǒ'), tok('很', 'hěn'), tok('好', 'hǎo')])).toBeNull();
+    expect(beijingSentenceText('我吃了一点', [tok('你', 'nǐ'), tok('一点', 'yì diǎn')])).toBeNull();
   });
 });

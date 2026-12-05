@@ -14,6 +14,7 @@ import { AudioButton } from './AudioButton';
 import { TokenSpan } from './TokenSpan';
 import { PinyinDisplay } from './PinyinDisplay';
 import { BeijingLine } from './BeijingLine';
+import { useSpeechText } from '../stores/displaySettingsStore';
 import { ClickableEnglish } from './ClickableEnglish';
 import { EnglishCard } from './EnglishCard';
 import { getTokensForSentence } from '../services/ingestion';
@@ -225,6 +226,7 @@ function SentenceContent() {
   const { current, close } = useNavigationStore();
   const [sentence, setSentence] = useState<Sentence | null>(null);
   const [tokens, setTokens] = useState<TokenWithMeaning[]>([]);
+  const sentenceSpeechText = useSpeechText(sentence?.chinese ?? '', tokens);
   const [srsCards, setSrsCards] = useState<SrsCard[]>([]);
   const [showSrs, setShowSrs] = useState(false);
 
@@ -283,7 +285,7 @@ function SentenceContent() {
         <div className="text-base mt-1" style={{ color: 'var(--text-secondary)' }}>
           <ClickableEnglish text={sentence.english} />
         </div>
-        <AudioButton text={sentence.chinese} className="mt-2" />
+        <AudioButton text={sentenceSpeechText} className="mt-2" />
       </div>
 
       <div className="mb-4">

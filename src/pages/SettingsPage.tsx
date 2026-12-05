@@ -1404,14 +1404,27 @@ function DataSection() {
 function PronunciationCard() {
   const showBeijing = useDisplaySettingsStore((s) => s.showBeijing);
   const setShowBeijing = useDisplaySettingsStore((s) => s.setShowBeijing);
+  const beijingVoice = useDisplaySettingsStore((s) => s.beijingVoice);
+  const setBeijingVoice = useDisplaySettingsStore((s) => s.setBeijingVoice);
   return (
     <SectionCard
       title="Pronunciation"
       description="Under a sentence's pinyin, also show how it is often said in Beijing: 儿化 (一点 → 一点儿) and 这儿/那儿/哪儿 for 这里/那里/哪里. Only appears on sentences where it differs."
     >
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium">Show Beijing pronunciation</span>
-        <Toggle checked={showBeijing} onChange={setShowBeijing} />
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium">Show Beijing pronunciation</span>
+          <Toggle checked={showBeijing} onChange={setShowBeijing} />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <span className="text-sm font-medium">Generated voice reads the Beijing form</span>
+            <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+              Only the default voice changes; your recordings play as recorded. Listen mode stays standard.
+            </p>
+          </div>
+          <Toggle checked={beijingVoice} onChange={setBeijingVoice} />
+        </div>
       </div>
     </SectionCard>
   );

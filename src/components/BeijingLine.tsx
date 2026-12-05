@@ -1,14 +1,16 @@
-import { useState } from 'react';
-import { beijingVariant, type TokenLike } from '../lib/beijing';
+import type { ReactNode } from 'react';
+import { beijingVariant, type BeijingSegment, type TokenLike } from '../lib/beijing';
 import { useDisplaySettingsStore } from '../stores/displaySettingsStore';
 
 /**
- * The Beijing form of a sentence, as one quiet line under the standard pinyin.
+ * The Beijing form of a sentence, as a small annotation card under the
+ * standard pinyin: a 京 seal and label, then the sentence and its pinyin on two
+ * lines, the way the main sentence is shown.
  *
- * Shown only where it differs, so most sentences show nothing; changed words
- * are highlighted so the difference is the first thing you see. The 京 label
- * opens a one-paragraph explanation, because "why is there a second line?"
- * should be answerable without leaving the card.
+ * Shown only where it differs, so most sentences show nothing. Only what is
+ * NEW is highlighted (the 儿 and the r, or a replaced word), so the eye goes
+ * straight to the difference rather than to whole words that are mostly the
+ * same. The voice switch makes the generated voice read this form.
  */
 export function BeijingLine({
   tokens,
@@ -18,52 +20,106 @@ export function BeijingLine({
   className?: string;
 }) {
   const show = useDisplaySettingsStore((s) => s.showBeijing);
-  const [explain, setExplain] = useState(false);
+  const voice = useDisplaySettingsStore((s) => s.beijingVoice);
+  const setVoice = useDisplaySettingsStore((s) => s.setBeijingVoice);
   if (!show) return null;
 
   const ordered = [...tokens].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const segments = beijingVariant(ordered);
   if (!segments) return null;
 
+  const pinyinSegments = segments.filter((s) => s.pinyin);
+
   return (
-    <div className={`text-sm ${className}`} style={{ color: 'var(--text-secondary)' }}>
-      <div className="inline-flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
+    <div
+      className={`inline-block text-left rounded-lg px-3 py-2 ${className}`}
+      style={{ background: 'var(--accent-subtle)', borderLeft: '2px solid var(--accent)' }}
+    >
+      <div className="flex items-center gap-3 mb-1">
+        <div className="flex items-center gap-1.5">
+          <Seal />
+          <span
+            className="text-[10px] font-semibold uppercase tracking-[0.14em]"
+            style={{ color: 'var(--text-tertiary)' }}
+          >
+            Beijing
+          </span>
+        </div>
         <button
           type="button"
-          onClick={() => setExplain((v) => !v)}
-          className="px-1.5 py-0.5 rounded text-xs font-medium"
-          style={{ background: 'var(--bg-inset)', color: 'var(--text-tertiary)', border: '1px solid var(--border)' }}
-          title="Beijing pronunciation: what is this?"
-          aria-expanded={explain}
+          onClick={(e) => {
+            // The card sits inside clickable rows (Browse); don't collapse them.
+            e.stopPropagation();
+            setVoice(!voice);
+          }}
+          className="ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium transition-colors"
+          style={
+            voice
+              ? { background: 'var(--accent)', color: 'var(--text-inverted)' }
+              : { background: 'transparent', color: 'var(--text-tertiary)', border: '1px solid var(--border-strong)' }
+          }
+          aria-pressed={voice}
+          title={voice ? 'The voice reads the Beijing form. Click for standard.' : 'Have the voice read the Beijing form'}
         >
-          京 Beijing
+          <SpeakerIcon />
+          {voice ? 'Voice on' : 'Voice'}
         </button>
-        <span>
-          {segments.map((s, i) => (
-            <span key={i} style={s.changed ? { color: 'var(--accent)', fontWeight: 600 } : undefined}>
-              {s.hanzi}
-            </span>
-          ))}
-        </span>
-        <span>
-          {segments
-            .filter((s) => s.pinyin)
-            .map((s, i) => (
-              <span key={i}>
-                {i > 0 ? ' ' : ''}
-                <span style={s.changed ? { color: 'var(--accent)', fontWeight: 600 } : undefined}>{s.pinyin}</span>
-              </span>
-            ))}
-        </span>
       </div>
-      {explain && (
-        <p className="mt-1 text-xs max-w-md mx-auto text-left" style={{ color: 'var(--text-tertiary)' }}>
-          How this is often said in Beijing. Northern speakers add an -r sound (儿化, erhua) to many words, such as
-          一点 → 一点儿 (yìdiǎnr), and say 这儿, 那儿, 哪儿 where standard Mandarin writes 这里, 那里, 哪里. Both are
-          correct: the standard form is what textbooks and southern speakers use. Only words known to keep their
-          meaning are changed. You can hide this line in Settings.
-        </p>
-      )}
+
+      <div className="text-lg leading-snug tracking-wide" style={{ color: 'var(--text-primary)' }}>
+        {segments.map((s, i) => (
+          <span key={i}>{highlight(s, s.hanzi, '儿')}</span>
+        ))}
+      </div>
+      <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+        {pinyinSegments.map((s, i) => (
+          <span key={i}>
+            {i > 0 ? ' ' : ''}
+            {highlight(s, s.pinyin, 'r')}
+          </span>
+        ))}
+      </div>
     </div>
   );
+}
+
+/** A small red chop, the way a seal marks a source on a painting. */
+function Seal() {
+  return (
+    <span
+      className="inline-flex items-center justify-center w-4 h-4 rounded-[3px] text-[10px] leading-none font-medium"
+      style={{ background: 'var(--danger)', color: 'var(--text-inverted)', transform: 'rotate(-4deg)' }}
+      aria-hidden
+    >
+      京
+    </span>
+  );
+}
+
+function SpeakerIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M11 5 6 9H2v6h4l5 4V5z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    </svg>
+  );
+}
+
+const NEW_STYLE = { color: 'var(--accent)', fontWeight: 600 } as const;
+
+/**
+ * Highlight only what Beijing speech adds: the trailing 儿 or r of an erhua
+ * word, or the whole word where it was replaced.
+ */
+function highlight(seg: BeijingSegment, text: string, suffix: string): ReactNode {
+  if (!seg.changed) return text;
+  if (seg.kind === 'erhua' && text.endsWith(suffix)) {
+    return (
+      <>
+        {text.slice(0, -suffix.length)}
+        <span style={NEW_STYLE}>{suffix}</span>
+      </>
+    );
+  }
+  return <span style={NEW_STYLE}>{text}</span>;
 }

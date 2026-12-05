@@ -4,6 +4,7 @@ import * as repo from '../db/repo';
 import { getTokensForSentence, updateSentenceTags } from '../services/ingestion';
 import { TokenSpan } from './TokenSpan';
 import { BeijingLine } from './BeijingLine';
+import { useSpeechText } from '../stores/displaySettingsStore';
 import { PinyinDisplay } from './PinyinDisplay';
 import { SentenceAudioControls } from './SentenceAudioControls';
 import { SentenceUsagePanel } from './SentenceUsagePanel';
@@ -42,6 +43,10 @@ export function ReviewCard() {
   const { currentCard, isFlipped, flip, next, prev, remaining, undoInfo, clearUndo, isFreeReview, requeueCurrent } = useReviewStore();
   const [sentence, setSentence] = useState<Sentence | null>(null);
   const [tokens, setTokens] = useState<TokenWithMeaning[]>([]);
+  // What the generated voice reads on the answer side: the Beijing form when
+  // that voice setting is on. The front stays standard, since Listen mode
+  // checks what you type against the standard sentence.
+  const answerSpeechText = useSpeechText(sentence?.chinese ?? '', tokens);
   const [editingTags, setEditingTags] = useState(false);
   const [pendingRating, setPendingRating] = useState<number | null>(null);
   const [rateError, setRateError] = useState<string | null>(null);
@@ -785,7 +790,7 @@ export function ReviewCard() {
               <div className="text-center">
                 <SentenceAudioControls
                   sentenceId={sentence.id}
-                  text={sentence.chinese}
+                  text={answerSpeechText}
                   autoPlayKey={autoPlayKey}
                 />
               </div>
