@@ -65,6 +65,7 @@ export function srsCardFromRow(r: any): SrsCard {
     elapsedDays: r.elapsed_days, scheduledDays: r.scheduled_days,
     reps: r.reps, lapses: r.lapses, state: r.state,
     lastReview: r.last_review, createdAt: r.created_at,
+    remainingSteps: r.remaining_steps ?? null,
     usn: r.usn,
   };
 }

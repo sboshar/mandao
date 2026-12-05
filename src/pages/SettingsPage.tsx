@@ -18,6 +18,7 @@ import { importFromAnki, type ImportProgress } from '../services/ankiImport';
 import { importFromApkg, downloadApkgExport, analyzeApkg, type ApkgFieldInfo } from '../services/ankiApkg';
 import * as repo from '../db/repo';
 import type { Deck } from '../db/schema';
+import type { ReviewMix } from '../lib/anki/queue';
 import { localDb } from '../db/localDb';
 import {
   useAudioCacheSettingsStore,
@@ -147,6 +148,37 @@ function NumberInput({ label, value, onChange, min, max, step = 1, hint }: {
         className="w-full px-3 py-2 rounded-lg text-sm"
         style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
       />
+      {hint && <p className="mt-1 text-xs" style={{ color: 'var(--text-tertiary)' }}>{hint}</p>}
+    </div>
+  );
+}
+
+const MIX_OPTIONS: [ReviewMix, string][] = [
+  ['mix', 'Mix with reviews'],
+  ['after-reviews', 'Show after reviews'],
+  ['before-reviews', 'Show before reviews'],
+];
+
+function OrderSelect<T extends string>({ label, value, onChange, options, hint }: {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: [T, string][];
+  hint?: string;
+}) {
+  return (
+    <div>
+      <label className="block text-sm font-medium mb-1">{label}</label>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        className="w-full px-3 py-2 rounded-lg text-sm"
+        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+      >
+        {options.map(([v, text]) => (
+          <option key={v} value={v}>{text}</option>
+        ))}
+      </select>
       {hint && <p className="mt-1 text-xs" style={{ color: 'var(--text-tertiary)' }}>{hint}</p>}
     </div>
   );
@@ -429,27 +461,89 @@ function SRSSection() {
             <p className="text-xs" style={{ color: 'var(--danger, #e53e3e)' }}>{stepsError}</p>
           )}
 
-          {/* Toggles */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Enable fuzz</p>
-                <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                  Add small random variation to review intervals to avoid clustering.
-                </p>
-              </div>
-              <Toggle checked={fsrs.enableFuzz} onChange={(v) => fsrsUpdate({ enableFuzz: v })} />
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Short-term scheduling</p>
-                <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                  Use learning/relearning steps. Disable to skip straight to long-term scheduling.
-                </p>
-              </div>
-              <Toggle checked={fsrs.enableShortTerm} onChange={(v) => fsrsUpdate({ enableShortTerm: v })} />
-            </div>
-          </div>
+          <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+            Scheduling follows Anki with FSRS on. As in Anki, review intervals always get a little random fuzz, so cards learned together don't all come due on the same day.
+          </p>
+
+          <NumberInput
+            label="Learn ahead limit (minutes)"
+            value={fsrs.learnAheadMinutes}
+            onChange={(v) => fsrsUpdate({ learnAheadMinutes: Math.min(1440, Math.max(0, Math.round(v))) })}
+            min={0}
+            max={1440}
+            hint="When nothing else is left, show learning cards due within this many minutes instead of waiting. Anki default: 20."
+          />
+          <NumberInput
+            label="Next day starts at (hour)"
+            value={fsrs.nextDayStartsAt}
+            onChange={(v) => fsrsUpdate({ nextDayStartsAt: Math.min(23, Math.max(0, Math.round(v))) })}
+            min={0}
+            max={23}
+            hint="Hour (0-23) when a new review day begins, so late-night study counts toward the same day. Anki default: 4."
+          />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Display Order" description="The order cards are shown in, as in Anki's deck options. Cards due the same day are shuffled.">
+        <div className="space-y-4">
+          <OrderSelect
+            label="New card gather order"
+            value={fsrs.newGatherOrder}
+            onChange={(v) => fsrsUpdate({ newGatherOrder: v })}
+            options={[
+              ['lowest-position', 'Ascending position (oldest added first)'],
+              ['highest-position', 'Descending position (newest added first)'],
+              ['random-notes', 'Random sentences'],
+              ['random-cards', 'Random cards'],
+            ]}
+            hint="Which new cards are picked for today."
+          />
+          <OrderSelect
+            label="New card sort order"
+            value={fsrs.newSortOrder}
+            onChange={(v) => fsrsUpdate({ newSortOrder: v })}
+            options={[
+              ['template', 'Card type, then order gathered'],
+              ['template-then-random', 'Card type, then random'],
+              ['random-note-then-template', 'Random sentence, then card type'],
+              ['random-card', 'Random'],
+              ['no-sort', 'Order gathered'],
+            ]}
+            hint="How today's new cards are ordered. Card type is the review mode."
+          />
+          <OrderSelect
+            label="New/review order"
+            value={fsrs.newMix}
+            onChange={(v) => fsrsUpdate({ newMix: v })}
+            options={MIX_OPTIONS}
+            hint="Where new cards go relative to reviews."
+          />
+          <OrderSelect
+            label="Interday learning/review order"
+            value={fsrs.interdayLearningMix}
+            onChange={(v) => fsrsUpdate({ interdayLearningMix: v })}
+            options={MIX_OPTIONS}
+            hint="Where learning cards with a step of a day or more go relative to reviews."
+          />
+          <OrderSelect
+            label="Review sort order"
+            value={fsrs.reviewOrder}
+            onChange={(v) => fsrsUpdate({ reviewOrder: v })}
+            options={[
+              ['day', 'Due date, then random'],
+              ['random', 'Random'],
+              ['intervals-ascending', 'Ascending intervals'],
+              ['intervals-descending', 'Descending intervals'],
+              ['difficulty-descending', 'Hardest first (difficulty)'],
+              ['difficulty-ascending', 'Easiest first (difficulty)'],
+              ['retrievability-ascending', 'Ascending retrievability'],
+              ['retrievability-descending', 'Descending retrievability'],
+              ['relative-overdueness', 'Relative overdueness'],
+              ['added', 'Order added'],
+              ['reverse-added', 'Reverse order added'],
+            ]}
+            hint="Ties are always broken randomly, so same-day reviews come out shuffled."
+          />
 
           <button
             onClick={fsrsReset}

@@ -37,8 +37,18 @@ const SPEED_OPTIONS = [
   { label: '1.25x', value: 1.25 },
 ] as const;
 
+/** "in 12 minutes", "in about 2 hours", "now". */
+function formatWait(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes <= 0) return 'now';
+  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const hours = Math.round(minutes / 60);
+  return `in about ${hours} hour${hours === 1 ? '' : 's'}`;
+}
+
 export function ReviewCard() {
-  const { currentCard, isFlipped, flip, next, prev, remaining, undoInfo, clearUndo, isFreeReview, requeueCurrent } = useReviewStore();
+  const { currentCard, isFlipped, flip, next, prev, remaining, undoInfo, clearUndo, isFreeReview, requeueCurrent, refresh } = useReviewStore();
+  const waitingUntil = useReviewStore((s) => s.waitingUntil());
   const [sentence, setSentence] = useState<Sentence | null>(null);
   const [tokens, setTokens] = useState<TokenWithMeaning[]>([]);
   const [editingTags, setEditingTags] = useState(false);
@@ -66,6 +76,18 @@ export function ReviewCard() {
   const speakSupported = isSpeechRecognitionSupported();
 
   const card = currentCard();
+
+  // Waiting on a learning card (Anki's "congrats, more learning cards later"):
+  // check every few seconds so it appears once it is within learn-ahead.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (waitingUntil === null) return;
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+      refresh();
+    }, 5_000);
+    return () => window.clearInterval(id);
+  }, [waitingUntil, refresh]);
 
   useEffect(() => {
     if (!card) return;
@@ -173,8 +195,8 @@ export function ReviewCard() {
     setRateError(null);
     setPendingRating(rating);
     try {
-      const undo = await reviewCard(card.id, rating);
-      next(undo);
+      const result = await reviewCard(card.id, rating);
+      next(result);
     } catch {
       setRateError('Could not save this review. Check your connection and try again.');
     } finally {
@@ -219,6 +241,7 @@ export function ReviewCard() {
   if (!card || !sentence) {
     let message: string;
     if (remaining() > 0) message = 'Loading...';
+    else if (waitingUntil !== null) message = `Done for now. The next learning card is due ${formatWait(waitingUntil - now)}.`;
     else if (isFreeReview) message = 'All done — nothing left in this free-review session.';
     else message = 'No cards to review. Add some sentences first!';
     return (

@@ -6,18 +6,28 @@ import {
   getFreeReviewQueue,
   getReviewQueue,
   getDueBreakdown,
+  reviewCard,
 } from './srs';
 import type { SrsCard, ReviewMode } from '../db/schema';
 import { card } from '../test/factories';
 import { useFSRSSettingsStore } from '../stores/fsrsSettingsStore';
+import type { BuiltQueue } from '../lib/anki/queue';
+import { dayTiming, DEFAULT_ROLLOVER_HOUR } from '../lib/anki/timing';
 
 vi.mock('../db/repo', () => ({
+  getSrsCard: vi.fn(),
+  updateSrsCard: vi.fn(),
+  insertReviewLog: vi.fn(),
+  enqueueSync: vi.fn(),
   getSrsCardsByDeckAndStates: vi.fn(),
   getSrsCardsByDeckAndState: vi.fn(),
   getSrsCardsByIds: vi.fn(),
   getDeck: vi.fn(),
   getReviewLogsSince: vi.fn(),
   getSentencesByTags: vi.fn(),
+}));
+vi.mock('../db/syncEngine', () => ({
+  getDeviceId: () => 'test-device',
 }));
 vi.mock('../lib/dailyLimits', () => ({
   getNewLimitBumpToday: vi.fn(() => 0),
@@ -208,7 +218,11 @@ describe('getFreeReviewQueue', () => {
 
 describe('getReviewQueue daily-cap semantics', () => {
   const mockedRepo = vi.mocked(repo);
-  const past = Date.now() - 1000;
+  const now = Date.now();
+  const past = now - 1000;
+  // Interday learning is due at a day's rollover, as the scheduler sets it.
+  const todayRollover = dayTiming(now, DEFAULT_ROLLOVER_HOUR).dayStart;
+  const ids = (q: BuiltQueue) => [...q.intraday, ...q.main].map((c) => c.id);
 
   function setupDeck(reviewsPerDay = 5, newCardsPerDay = 0) {
     mockedRepo.getDeck.mockResolvedValue({
@@ -228,13 +242,13 @@ describe('getReviewQueue daily-cap semantics', () => {
     useFSRSSettingsStore.setState({ newCardsIgnoreReviewLimit: false });
   });
 
-  it('caps interday-learning + reviews together, leaves intraday uncapped', async () => {
+  it('caps interday learning + reviews together, leaves intraday uncapped', async () => {
     setupDeck(5);
     const intraday = Array.from({ length: 3 }, (_, i) =>
-      card({ id: `i${i}`, state: 1, scheduledDays: 0, due: past, lastReview: past }),
+      card({ id: `i${i}`, state: 1, reps: 1, due: past - (3 - i), lastReview: past - 60_000 }),
     );
     const interday = Array.from({ length: 4 }, (_, i) =>
-      card({ id: `r${i}`, state: 3, scheduledDays: 2, due: past, lastReview: past }),
+      card({ id: `r${i}`, state: 3, scheduledDays: 2, due: todayRollover, lastReview: past - 86_400_000 }),
     );
     const reviews = Array.from({ length: 4 }, (_, i) =>
       card({ id: `v${i}`, state: 2, scheduledDays: 30, due: past, lastReview: past }),
@@ -244,58 +258,23 @@ describe('getReviewQueue daily-cap semantics', () => {
       state === 2 ? reviews : [],
     );
 
-    const result = await getReviewQueue('d1');
-    // intraday (3, uncapped) + cap-of-5 from (interday 4 + review 4 = 8)
-    expect(result).toHaveLength(3 + 5);
-    expect(result.slice(0, 3).map((c) => c.id)).toEqual(['i0', 'i1', 'i2']);
-    expect(result.slice(3, 7).map((c) => c.id)).toEqual(['r0', 'r1', 'r2', 'r3']);
-    expect(result.slice(7).map((c) => c.id)).toEqual(['v0']);
+    const result = await getReviewQueue('d1', undefined, undefined, now);
+    expect(result.intraday.map((c) => c.id)).toEqual(['i0', 'i1', 'i2']);
+    // Anki gathers interday learning first: all 4, then 1 review fills the cap of 5.
+    expect(result.counts).toEqual({ newCount: 0, reviewCount: 1, interdayLearningCount: 4 });
+    expect(result.main).toHaveLength(5);
+    expect(result.reviewBacklog).toBe(3);
   });
 
-  it('relearning (state=3) with multi-day step counts against the cap', async () => {
-    setupDeck(2);
-    const relearning = Array.from({ length: 5 }, (_, i) =>
-      card({ id: `r${i}`, state: 3, scheduledDays: 2, due: past, lastReview: past }),
+  it('counts a review due later today, as Anki does', async () => {
+    setupDeck(5);
+    const laterToday = card({ id: 'v', state: 2, scheduledDays: 3, due: now + 60_000, lastReview: past });
+    mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue([]);
+    mockedRepo.getSrsCardsByDeckAndState.mockImplementation(async (_d, state) =>
+      state === 2 ? [laterToday] : [],
     );
-    mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue(relearning);
-    mockedRepo.getSrsCardsByDeckAndState.mockResolvedValue([]);
-
-    const result = await getReviewQueue('d1');
-    expect(result).toHaveLength(2);
-    expect(result.map((c) => c.id)).toEqual(['r0', 'r1']);
-  });
-
-  it('classifies a sub-day step that crossed midnight as interday', async () => {
-    // ts-fsrs leaves scheduledDays=0 for sub-day steps even when due lands
-    // tomorrow. We detect cross-midnight via lastReview vs due calendar day.
-    setupDeck(1);
-    const yesterdayLate = new Date();
-    yesterdayLate.setHours(0, 0, 0, 0);
-    yesterdayLate.setTime(yesterdayLate.getTime() - 60 * 60 * 1000); // 11pm yesterday
-    const todayEarly = new Date();
-    todayEarly.setHours(0, 0, 0, 0);
-    todayEarly.setTime(todayEarly.getTime() + 60 * 60 * 1000); // 1am today
-    const crossMidnight = card({
-      id: 'x0',
-      state: 1,
-      scheduledDays: 0,
-      lastReview: yesterdayLate.getTime(),
-      due: todayEarly.getTime(),
-    });
-    const sameDayStep = card({
-      id: 's0',
-      state: 1,
-      scheduledDays: 0,
-      lastReview: todayEarly.getTime(),
-      due: past,
-    });
-    mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue([crossMidnight, sameDayStep]);
-    mockedRepo.getSrsCardsByDeckAndState.mockResolvedValue([]);
-
-    const result = await getReviewQueue('d1');
-    // sameDayStep is intraday (uncapped); crossMidnight takes the only
-    // review-bucket slot.
-    expect(result.map((c) => c.id).sort()).toEqual(['s0', 'x0']);
+    const result = await getReviewQueue('d1', undefined, undefined, now);
+    expect(ids(result)).toEqual(['v']);
   });
 
   it('shared budget: new cards stop appearing once the review bucket fills', async () => {
@@ -309,68 +288,65 @@ describe('getReviewQueue daily-cap semantics', () => {
       state === 2 ? reviews : state === 0 ? news : [],
     );
 
-    const result = await getReviewQueue('d1');
+    const result = await getReviewQueue('d1', undefined, undefined, now);
     // Reviews fill the 3-slot cap; no slots left for new cards.
-    expect(result).toHaveLength(3);
-    expect(result.every((c) => c.state === 2)).toBe(true);
+    expect(result.main).toHaveLength(3);
+    expect(result.main.every((c) => c.state === 2)).toBe(true);
   });
 
-  it('independent budgets when newCardsIgnoreReviewLimit is on', async () => {
+  it('independent budgets when newCardsIgnoreReviewLimit is on, new cards mixed in', async () => {
     setupDeck(3, 10);
     useFSRSSettingsStore.setState({ newCardsIgnoreReviewLimit: true });
     const reviews = Array.from({ length: 3 }, (_, i) =>
       card({ id: `r${i}`, state: 2, scheduledDays: 30, due: past, lastReview: past }),
     );
-    const news = Array.from({ length: 5 }, (_, i) => card({ id: `n${i}`, state: 0 }));
+    const news = Array.from({ length: 5 }, (_, i) => card({ id: `n${i}`, state: 0, createdAt: i }));
     mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue([]);
     mockedRepo.getSrsCardsByDeckAndState.mockImplementation(async (_d, state) =>
       state === 2 ? reviews : state === 0 ? news : [],
     );
 
-    const result = await getReviewQueue('d1');
-    // Reviews use their full cap, AND new cards still flow up to newCardsPerDay.
-    expect(result).toHaveLength(3 + 5);
+    const result = await getReviewQueue('d1', undefined, undefined, now);
+    // Reviews use their full cap, AND new cards still flow up to newCardsPerDay,
+    // spread through the reviews rather than after them.
+    expect(result.main).toHaveLength(3 + 5);
+    expect(result.main.map((c) => (c.state === 0 ? 'n' : 'r')).join('')).toBe('nrnrnnrn');
   });
 
-  it('treats a learning card with no lastReview as intraday (uncapped fallback)', async () => {
+  it('treats a learning card with no lastReview as intraday (uncapped)', async () => {
     setupDeck(0); // hard cap blocks the review bucket entirely
-    const seeded = card({
-      id: 'l0',
-      state: 1,
-      scheduledDays: 0,
-      lastReview: null, // no review history yet
-      due: past,
-    });
+    const seeded = card({ id: 'l0', state: 1, lastReview: null, due: past });
     mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue([seeded]);
     mockedRepo.getSrsCardsByDeckAndState.mockResolvedValue([]);
 
-    const result = await getReviewQueue('d1');
-    expect(result.map((c) => c.id)).toEqual(['l0']);
+    const result = await getReviewQueue('d1', undefined, undefined, now);
+    expect(ids(result)).toEqual(['l0']);
   });
 
   it('applies the cap after mode filtering — modeFilter scopes the bucket', async () => {
     setupDeck(2);
-    // 3 zh-to-en interday cards + 3 en-to-zh interday cards. Cap=2 per
-    // session. Filtering to zh-to-en should yield 2 zh-to-en, not 2 of
-    // any mode.
     const zh = Array.from({ length: 3 }, (_, i) =>
-      card({ id: `zh${i}`, state: 3, scheduledDays: 1, due: past, lastReview: past, reviewMode: 'zh-to-en' }),
+      card({ id: `zh${i}`, state: 2, scheduledDays: 1, due: past, lastReview: past, reviewMode: 'zh-to-en' }),
     );
     const en = Array.from({ length: 3 }, (_, i) =>
-      card({ id: `en${i}`, state: 3, scheduledDays: 1, due: past, lastReview: past, reviewMode: 'en-to-zh' }),
+      card({ id: `en${i}`, state: 2, scheduledDays: 1, due: past, lastReview: past, reviewMode: 'en-to-zh' }),
     );
-    mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue([...zh, ...en]);
-    mockedRepo.getSrsCardsByDeckAndState.mockResolvedValue([]);
+    mockedRepo.getSrsCardsByDeckAndStates.mockResolvedValue([]);
+    mockedRepo.getSrsCardsByDeckAndState.mockImplementation(async (_d, state) =>
+      state === 2 ? [...zh, ...en] : [],
+    );
 
-    const result = await getReviewQueue('d1', 'zh-to-en');
-    expect(result).toHaveLength(2);
-    expect(result.every((c) => c.reviewMode === 'zh-to-en')).toBe(true);
+    const result = await getReviewQueue('d1', 'zh-to-en', undefined, now);
+    expect(result.main).toHaveLength(2);
+    expect(result.main.every((c) => c.reviewMode === 'zh-to-en')).toBe(true);
   });
 });
 
 describe('getDueBreakdown reflects the capped queue', () => {
   const mockedRepo = vi.mocked(repo);
-  const past = Date.now() - 1000;
+  const now = Date.now();
+  const past = now - 1000;
+  const todayRollover = dayTiming(now, DEFAULT_ROLLOVER_HOUR).dayStart;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -389,10 +365,10 @@ describe('getDueBreakdown reflects the capped queue', () => {
 
   it('reports learningCount as intraday-only, reviewCount as the capped bucket, and reviewBacklog accordingly', async () => {
     const intraday = Array.from({ length: 2 }, (_, i) =>
-      card({ id: `i${i}`, state: 1, scheduledDays: 0, due: past, lastReview: past, reviewMode: 'zh-to-en' }),
+      card({ id: `i${i}`, state: 1, reps: 1, due: past, lastReview: past - 60_000, reviewMode: 'zh-to-en' }),
     );
     const interday = Array.from({ length: 3 }, (_, i) =>
-      card({ id: `j${i}`, state: 3, scheduledDays: 1, due: past, lastReview: past, reviewMode: 'zh-to-en' }),
+      card({ id: `j${i}`, state: 3, scheduledDays: 1, due: todayRollover, lastReview: past - 86_400_000, reviewMode: 'zh-to-en' }),
     );
     const reviews = Array.from({ length: 4 }, (_, i) =>
       card({ id: `r${i}`, state: 2, scheduledDays: 10, due: past, lastReview: past, reviewMode: 'zh-to-en' }),
@@ -402,7 +378,7 @@ describe('getDueBreakdown reflects the capped queue', () => {
       state === 2 ? reviews : [],
     );
 
-    const breakdown = await getDueBreakdown('d1');
+    const breakdown = await getDueBreakdown('d1', now);
     expect(breakdown.byModeAndState['all']).toMatchObject({
       newCount: 0,
       learningCount: 2, // intraday only
@@ -410,5 +386,47 @@ describe('getDueBreakdown reflects the capped queue', () => {
       reviewBacklog: 4, // 7 - 3
     });
     expect(breakdown.byMode['zh-to-en']).toBe(5);
+  });
+});
+
+describe('reviewCard', () => {
+  const mockedRepo = vi.mocked(repo);
+  const now = new Date('2026-12-05T12:00:00').getTime();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFSRSSettingsStore.setState({ learningSteps: ['1m', '10m'], relearningSteps: ['10m'], nextDayStartsAt: 4 });
+  });
+
+  async function answer(c: SrsCard, rating: 1 | 2 | 3 | 4) {
+    mockedRepo.getSrsCard.mockResolvedValue(c);
+    return reviewCard(c.id, rating, now);
+  }
+
+  it('walks a new card through the learning steps and graduates it', async () => {
+    const fresh = card({ id: 'n', state: 0 });
+    const step1 = (await answer(fresh, 3)).card;
+    expect(step1).toMatchObject({ state: 1, remainingSteps: 1 });
+    expect(step1.due - now).toBeGreaterThanOrEqual(10 * 60_000);
+
+    const graduated = (await answer({ ...step1, lastReview: now - 10 * 60_000 }, 3)).card;
+    expect(graduated.state).toBe(2);
+    expect(graduated.remainingSteps).toBe(0);
+    // Review intervals are whole days, due at the rollover.
+    expect(graduated.due).toBe(dayTiming(graduated.due, 4).dayStart);
+  });
+
+  it('sends remaining steps with the sync op', async () => {
+    await answer(card({ id: 'n', state: 0 }), 1);
+    const op = mockedRepo.enqueueSync.mock.calls[0][0] as { payload: Record<string, unknown> };
+    expect(op.payload.new_remaining_steps).toBe(2);
+    expect(op.payload.new_state).toBe(1);
+  });
+
+  it('gives the same interval for the same card and rep (seeded fuzz)', async () => {
+    const review = card({ id: 'r', state: 2, stability: 20, difficulty: 5, scheduledDays: 15, reps: 6, lastReview: now - 15 * 86_400_000, due: now });
+    const a = (await answer(review, 3)).card;
+    const b = (await answer(review, 3)).card;
+    expect(a.scheduledDays).toBe(b.scheduledDays);
   });
 });

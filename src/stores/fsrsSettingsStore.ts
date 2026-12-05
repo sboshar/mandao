@@ -1,19 +1,31 @@
 import { create } from 'zustand';
-import type { Steps } from 'ts-fsrs';
 import type { FSRSSettings } from '../db/schema';
+import type { SchedConfig } from '../lib/anki/states';
+import { ANKI_QUEUE_DEFAULTS, DEFAULT_LEARN_AHEAD_SECS, type QueueOptions } from '../lib/anki/queue';
+import { DEFAULT_ROLLOVER_HOUR } from '../lib/anki/timing';
 
 export type { FSRSSettings };
 
 const STORAGE_KEY = 'mandao_fsrs_settings';
 
-const DEFAULTS: FSRSSettings = {
+/**
+ * Anki's defaults. There is no fuzz or short-term switch: Anki always fuzzes
+ * review intervals, and decides sub-day scheduling from the learning steps
+ * and FSRS parameters, so those old toggles are gone.
+ */
+export const DEFAULTS: FSRSSettings = {
   requestRetention: 0.9,
   maximumInterval: 36500,
-  enableFuzz: false,
-  enableShortTerm: true,
   learningSteps: ['1m', '10m'],
   relearningSteps: ['10m'],
   newCardsIgnoreReviewLimit: false,
+  newGatherOrder: ANKI_QUEUE_DEFAULTS.newGatherOrder,
+  newSortOrder: ANKI_QUEUE_DEFAULTS.newSortOrder,
+  reviewOrder: ANKI_QUEUE_DEFAULTS.reviewOrder,
+  newMix: ANKI_QUEUE_DEFAULTS.newMix,
+  interdayLearningMix: ANKI_QUEUE_DEFAULTS.interdayLearningMix,
+  learnAheadMinutes: DEFAULT_LEARN_AHEAD_SECS / 60,
+  nextDayStartsAt: DEFAULT_ROLLOVER_HOUR,
 };
 
 const SETTING_KEYS = Object.keys(DEFAULTS) as (keyof FSRSSettings)[];
@@ -89,14 +101,38 @@ export function hydrateFSRSSettingsFromBlob(blob: Record<string, unknown> | unde
   }
 }
 
-/** Convert store state to ts-fsrs generatorParameters input */
-export function toFSRSParams(s: FSRSSettings) {
+const UNIT_MINUTES: Record<string, number> = { s: 1 / 60, m: 1, h: 60, d: 1440 };
+
+/** "1m", "10m", "1h", "1d" → minutes, as Anki stores steps. Invalid entries are dropped. */
+export function stepsToMinutes(steps: readonly string[]): number[] {
+  const out: number[] = [];
+  for (const step of steps) {
+    const m = /^\s*(\d+(?:\.\d+)?)\s*([smhd])\s*$/.exec(step);
+    if (m) out.push(Number(m[1]) * UNIT_MINUTES[m[2]]);
+  }
+  return out;
+}
+
+/** Settings → the Anki scheduler's config. */
+export function toSchedConfig(s: FSRSSettings): SchedConfig {
   return {
-    request_retention: s.requestRetention,
-    maximum_interval: s.maximumInterval,
-    enable_fuzz: s.enableFuzz,
-    enable_short_term: s.enableShortTerm,
-    learning_steps: s.learningSteps as Steps,
-    relearning_steps: s.relearningSteps as Steps,
+    desiredRetention: s.requestRetention,
+    maximumInterval: s.maximumInterval,
+    learnSteps: stepsToMinutes(s.learningSteps),
+    relearnSteps: stepsToMinutes(s.relearningSteps),
+    rolloverHour: s.nextDayStartsAt,
+  };
+}
+
+/** Settings → the Anki queue builder's options. */
+export function toQueueOptions(s: FSRSSettings): QueueOptions {
+  return {
+    reviewOrder: s.reviewOrder,
+    newGatherOrder: s.newGatherOrder,
+    newSortOrder: s.newSortOrder,
+    newMix: s.newMix,
+    interdayLearningMix: s.interdayLearningMix,
+    rolloverHour: s.nextDayStartsAt,
+    desiredRetention: s.requestRetention,
   };
 }
