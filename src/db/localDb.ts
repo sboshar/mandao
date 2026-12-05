@@ -12,6 +12,19 @@ import type {
   MeaningFlag,
 } from './schema';
 
+/**
+ * Cached Hanzi Writer stroke data for one character (from the
+ * hanzi-writer-data package, derived from Make Me a Hanzi; Arphic Public
+ * License). Not user data and not synced: it is the same for everyone, so it
+ * survives sign-out and only exists so the writing pad works offline.
+ */
+export interface HanziStrokeRecord {
+  char: string;
+  /** Hanzi Writer's CharacterJson: outline paths, stroke medians, radical strokes. */
+  data: { strokes: string[]; medians: number[][][]; radStrokes?: number[] };
+  fetchedAt: number;
+}
+
 export interface SyncMeta {
   key: string;
   value: string | number;
@@ -61,6 +74,7 @@ class MandaoDb extends Dexie {
   audioRecordings!: Table<AudioRecording, string>;
   audioBlobs!: Table<AudioBlob, string>;
   meaningFlags!: Table<MeaningFlag, string>;
+  hanziStrokes!: Table<HanziStrokeRecord, string>;
 
   constructor() {
     super('MandaoApp');
@@ -200,6 +214,11 @@ class MandaoDb extends Dexie {
         if (drops.length > 0) await table.bulkDelete(drops);
         if (updates.length > 0) await table.bulkPut(updates);
       });
+
+    // v7: client-only cache of Hanzi Writer stroke data for the writing pad.
+    this.version(7).stores({
+      hanziStrokes: 'char, fetchedAt',
+    });
   }
 }
 

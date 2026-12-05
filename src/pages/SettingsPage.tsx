@@ -263,6 +263,8 @@ function AccountSection() {
         </div>
       </SectionCard>
 
+      <CreditsCard />
+
       {!confirming ? (
         <button
           onClick={handleSignOutClick}
@@ -315,6 +317,33 @@ function AccountSection() {
         </div>
       )}
     </div>
+  );
+}
+
+function CreditsCard() {
+  const link = 'underline';
+  return (
+    <SectionCard title="Credits" description="Open data and libraries used by the writing pad.">
+      <ul className="space-y-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
+        <li>
+          Stroke order and outlines: <a className={link} href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noreferrer">Make Me a Hanzi</a>{' '}
+          by Shaunak Kishore, via the <a className={link} href="https://github.com/chanind/hanzi-writer-data" target="_blank" rel="noreferrer">hanzi-writer-data</a> package.
+          Derived from Arphic PL KaitiM GB and Arphic PL UKai, © 1999 Arphic Technology Co., Ltd., used under the{' '}
+          <a className={link} href="/makemeahanzi/ARPHICPL.TXT" target="_blank" rel="noreferrer">Arphic Public License</a>.
+        </li>
+        <li>
+          Character decompositions, radicals and etymologies: Make Me a Hanzi <code>dictionary.txt</code>, derived from Unihan and CJKlib, used under the{' '}
+          <a className={link} href="/makemeahanzi/LGPL.txt" target="_blank" rel="noreferrer">GNU LGPL v3</a>{' '}
+          (<a className={link} href="/makemeahanzi/COPYING.txt" target="_blank" rel="noreferrer">notice</a>).
+        </li>
+        <li>
+          Drawing and stroke grading: <a className={link} href="https://hanziwriter.org" target="_blank" rel="noreferrer">Hanzi Writer</a> by David Chanin (MIT).
+        </li>
+        <li>
+          Dictionary: <a className={link} href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noreferrer">CC-CEDICT</a> (CC BY-SA 4.0).
+        </li>
+      </ul>
+    </SectionCard>
   );
 }
 
