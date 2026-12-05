@@ -565,6 +565,9 @@ function SyllableDetail({
                     <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                       {c.gloss}
                     </span>
+                    <span className="text-[10px] ml-1" style={{ color: 'var(--text-tertiary)' }}>
+                      {c.level === undefined ? 'rare' : `HSK ${c.level >= 7 ? '7–9' : c.level}`}
+                    </span>
                   </button>
                 ))}
               </div>

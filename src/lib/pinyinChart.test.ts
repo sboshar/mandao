@@ -151,6 +151,20 @@ describe('examples from CC-CEDICT', () => {
     expect(words.length).toBeGreaterThan(0);
     for (const w of words) expect(w.word).toContain('书');
   });
+  it('prefers easy HSK characters and skips proper-noun glosses', () => {
+    const bo1 = exampleChars('bo', 1);
+    expect(bo1.every((c) => c.level !== undefined)).toBe(true);
+    expect(bo1.find((c) => c.char === '波')?.gloss).toBe('wave');
+    expect(exampleChars('shu', 4)[0]).toMatchObject({ char: '树', level: 1 });
+  });
+  it('only plays characters TTS cannot misread', () => {
+    expect(speakableChar('ma', 2)).toBe('麻'); // not 吗, which TTS reads as ma
+    expect(speakableChar('shu', 3)).not.toBe('数'); // 数 is also shù
+    expect(speakableChar('nü', 3)).toBe('女'); // its rǔ reading is only archaic
+  });
+  it('prefers HSK words as examples', () => {
+    expect(exampleWords('书', 'shu1')[0].level).toBe(1);
+  });
   it('handles ü syllables', () => {
     expect(exampleChars('nü', 3).map((c) => c.char)).toContain('女');
     expect(exampleChars('lü', 4).length).toBeGreaterThan(0);
