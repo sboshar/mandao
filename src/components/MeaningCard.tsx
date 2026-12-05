@@ -13,6 +13,7 @@ import { PinyinCard } from './PinyinCard';
 import { AudioButton } from './AudioButton';
 import { TokenSpan } from './TokenSpan';
 import { PinyinDisplay } from './PinyinDisplay';
+import { BeijingLine } from './BeijingLine';
 import { ClickableEnglish } from './ClickableEnglish';
 import { EnglishCard } from './EnglishCard';
 import { getTokensForSentence } from '../services/ingestion';
@@ -278,6 +279,7 @@ function SentenceContent() {
                         chinese={sentence.chinese}
           className="text-sm"
         />
+        <BeijingLine tokens={tokens} className="mt-1" />
         <div className="text-base mt-1" style={{ color: 'var(--text-secondary)' }}>
           <ClickableEnglish text={sentence.english} />
         </div>
