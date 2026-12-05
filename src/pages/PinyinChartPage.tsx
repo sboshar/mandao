@@ -11,7 +11,7 @@ import {
   type SpecialNote,
   type ToneNumber,
 } from '../lib/pinyinChart';
-import { exampleChars, exampleWords, speakableChar, type ExampleChar } from '../lib/pinyinExamples';
+import { exampleChars, speakableChar, syllableWords, type SyllableWord } from '../lib/pinyinExamples';
 import { numericStringToDiacritic } from '../services/toneSandhi';
 import { speakChinese } from '../services/audio';
 import * as repo from '../db/repo';
@@ -461,15 +461,19 @@ function SyllableDetail({
   const ini = INITIALS.find((i) => i.id === initial)!;
   const fin = FINALS.find((f) => f.id === final)!;
   const notes = specialNotes(initial, final);
-  const [openChar, setOpenChar] = useState<ExampleChar | null>(null);
 
   const byTone = useMemo(
     () =>
-      TONE_NUMBERS.map((t) => ({
-        tone: t,
-        chars: exampleChars(syllable, t, 5),
-        say: speakableChar(syllable, t),
-      })),
+      TONE_NUMBERS.map((t) => {
+        const words = syllableWords(syllable, t, 6);
+        // Play the syllable alone when a character can only be read this
+        // way; otherwise the simplest compound, which TTS reads in context.
+        // A lone character with several readings (啊) could come out in any
+        // tone, so it is never played for a tone button.
+        const compound = words.find((w) => Array.from(w.word).length > 1)?.word ?? null;
+        const alone = speakableChar(syllable, t);
+        return { tone: t, words, alone, say: alone ?? compound };
+      }),
     [syllable],
   );
   const yours = useMemo(() => wordsWithSyllable(meanings, syllable), [meanings, syllable]);
@@ -480,18 +484,18 @@ function SyllableDetail({
 
       {/* Tones, tap to hear */}
       <div className="grid grid-cols-4 gap-2 mb-4">
-        {byTone.map(({ tone, chars, say }) => (
+        {byTone.map(({ tone, say, words }) => (
           <button
             key={tone}
-            disabled={!say && !chars.length}
-            onClick={() => speakChinese(say ?? chars[0].char)}
+            disabled={!say}
+            onClick={() => say && speakChinese(say)}
             className="py-2 min-h-[52px] rounded-lg text-lg font-semibold disabled:opacity-30"
             style={{ background: 'var(--bg-inset)', color: toneColor(tone) }}
-            title={say || chars.length ? `Hear ${markTone(syllable, tone)}` : 'Not used in this tone'}
+            title={say ? `Hear ${markTone(syllable, tone)}` : 'No example the voice can read in this tone'}
           >
             {markTone(syllable, tone)}
             <span className="block text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>
-              {say || chars.length ? `▶ ${say ?? chars[0].char}` : 'unused'}
+              {say ? `▶ ${say}` : words.length ? 'no audio' : 'unused'}
             </span>
           </button>
         ))}
@@ -535,48 +539,29 @@ function SyllableDetail({
         </div>
       )}
 
-      {/* Examples */}
-      <h3 className="text-sm font-semibold mb-2">Examples</h3>
-      <div className="space-y-2 mb-4">
-        {byTone.map(({ tone, chars }) =>
-          chars.length === 0 ? null : (
+      {/* Examples: common words that contain this syllable in each tone */}
+      <h3 className="text-sm font-semibold mb-2">Common words with {syllable}</h3>
+      <div className="space-y-3 mb-4">
+        {byTone.map(({ tone, words, alone }) =>
+          words.length === 0 ? null : (
             <div key={tone} className="flex gap-2 items-start">
               <span className="w-12 shrink-0 font-semibold pt-1" style={{ color: toneColor(tone) }}>
                 {markTone(syllable, tone)}
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {chars.map((c) => (
-                  <button
-                    key={c.char}
-                    onClick={() => {
-                      setOpenChar(openChar?.char === c.char && openChar.reading === c.reading ? null : c);
-                      if (c.unambiguous) speakChinese(c.char);
-                    }}
-                    className="px-2 py-1 rounded text-left"
-                    style={{
-                      background:
-                        openChar?.char === c.char && openChar.reading === c.reading
-                          ? 'var(--accent-subtle)'
-                          : 'var(--bg-inset)',
-                    }}
-                    title={c.gloss}
-                  >
-                    <span className="text-lg">{c.char}</span>{' '}
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {c.gloss}
-                    </span>
-                    <span className="text-[10px] ml-1" style={{ color: 'var(--text-tertiary)' }}>
-                      {c.level === undefined ? 'rare' : `HSK ${c.level >= 7 ? '7–9' : c.level}`}
-                    </span>
-                  </button>
+                {words.map((w) => (
+                  <WordChip
+                    key={w.word}
+                    word={w}
+                    tone={tone}
+                    canSpeak={Array.from(w.word).length > 1 || w.word === alone}
+                  />
                 ))}
               </div>
             </div>
           ),
         )}
       </div>
-
-      {openChar && <CharWords char={openChar} />}
 
       {yours.length > 0 && (
         <>
@@ -599,35 +584,38 @@ function SyllableDetail({
   );
 }
 
-function CharWords({ char }: { char: ExampleChar }) {
-  const words = exampleWords(char.char, char.reading);
+/** One example word: the syllable's character in its tone colour, tap to hear. */
+function WordChip({
+  word: w,
+  tone,
+  canSpeak,
+}: {
+  word: SyllableWord;
+  tone: ToneNumber;
+  /** False for a lone character with several readings, which TTS might read in the wrong tone. */
+  canSpeak: boolean;
+}) {
+  const chars = Array.from(w.word);
   return (
-    <div className="rounded-lg p-3 mb-4 text-sm" style={{ background: 'var(--accent-subtle)' }}>
-      <div className="mb-1">
-        <span className="text-xl mr-2">{char.char}</span>
-        <span style={{ color: 'var(--text-secondary)' }}>{char.gloss}</span>
-      </div>
-      {!char.unambiguous && (
-        <p className="text-xs mb-2" style={{ color: 'var(--text-tertiary)' }}>
-          This character has more than one reading, so it isn't played alone.
-        </p>
-      )}
-      {words.length === 0 ? (
-        <p style={{ color: 'var(--text-tertiary)' }}>No common two-character words found.</p>
-      ) : (
-        <ul className="space-y-1">
-          {words.map((w) => (
-            <li key={w.word}>
-              <button onClick={() => speakChinese(w.word)} className="text-left">
-                ▶ <span className="text-base">{w.word}</span>{' '}
-                <span style={{ color: 'var(--text-secondary)' }}>
-                  {numericStringToDiacritic(w.reading)} · {w.gloss}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <button
+      onClick={() => canSpeak && speakChinese(w.word)}
+      className="px-2 py-1 rounded text-left"
+      style={{ background: 'var(--bg-inset)', cursor: canSpeak ? undefined : 'default' }}
+      title={canSpeak ? `Hear ${w.word}` : 'Not played: the voice could read this character in another tone'}
+    >
+      <span className="text-lg">
+        {chars.map((c, i) => (
+          <span key={i} style={i === w.at ? { color: toneColor(tone), fontWeight: 600 } : undefined}>
+            {c}
+          </span>
+        ))}
+      </span>{' '}
+      <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+        {numericStringToDiacritic(w.reading)} · {w.gloss}
+      </span>
+      <span className="text-[10px] ml-1" style={{ color: 'var(--text-tertiary)' }}>
+        {w.level === undefined ? 'rare' : `HSK ${w.level >= 7 ? '7–9' : w.level}`}
+      </span>
+    </button>
   );
 }

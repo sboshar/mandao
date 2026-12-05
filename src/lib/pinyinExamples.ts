@@ -25,14 +25,6 @@ export interface ExampleChar {
   unambiguous: boolean;
 }
 
-export interface ExampleWord {
-  word: string;
-  /** Numbered pinyin of the whole word, e.g. "ma1 ma5". */
-  reading: string;
-  gloss: string;
-  level?: number;
-}
-
 /** [word, numbered pinyin, HSK level, frequency rank, meaning], easiest first. */
 type HskRow = [string, string, number, number, string];
 const HSK = hskWords as HskRow[];
@@ -184,36 +176,72 @@ export function speakableChar(syllable: string, tone: ToneNumber | 5): string | 
   return exampleChars(syllable, tone, 30).find((c) => c.unambiguous)?.char ?? null;
 }
 
-/** Simple words that use `char` with this exact reading, easiest first. */
-export function exampleWords(char: string, reading: string, limit = 3): ExampleWord[] {
-  const out: ExampleWord[] = [];
-  for (const row of HSK) {
-    if (out.length >= limit) break;
-    const chars = Array.from(row[0]);
-    if (chars.length < 2 || chars.length > 4) continue;
-    const syls = row[1].split(' ');
-    if (!chars.some((c, i) => c === char && syls[i] === reading)) continue;
-    out.push({ word: row[0], reading: row[1], gloss: row[4], level: row[2] });
-  }
-  if (out.length > 0) return out;
+export interface SyllableWord {
+  word: string;
+  /** Numbered pinyin of the whole word, e.g. "a1 yi2". */
+  reading: string;
+  gloss: string;
+  /** Which character of the word carries the syllable. */
+  at: number;
+  /** HSK level; undefined for a rarer CC-CEDICT word. */
+  level?: number;
+}
 
-  // Fall back to CC-CEDICT two-character words, ranked by the other character.
+/**
+ * Common words that contain `syllable` in `tone`, easiest first: 阿姨 for ā,
+ * 玻璃 for bō. Within a level compounds come before a character on its own,
+ * and no character is used more than twice, so the list shows the different
+ * characters behind the sound rather than six words built on one.
+ */
+export function syllableWords(syllable: string, tone: ToneNumber | 5, limit = 6): SyllableWord[] {
+  const reading = `${syllable}${tone}`;
+  const found: SyllableWord[] = [];
+  for (const row of HSK) {
+    const at = row[1].split(' ').indexOf(reading);
+    if (at !== -1) found.push({ word: row[0], reading: row[1], gloss: row[4], at, level: row[2] });
+  }
+  // HSK rows are easiest-then-commonest already; within a level put compounds first.
+  found.sort(
+    (a, b) => a.level! - b.level! || Number(a.word.length === 1) - Number(b.word.length === 1),
+  );
+
+  const out: SyllableWord[] = [];
+  const skipped: SyllableWord[] = [];
+  const perChar = new Map<string, number>();
+  for (const w of found) {
+    const c = Array.from(w.word)[w.at];
+    if ((perChar.get(c) ?? 0) >= 2) {
+      skipped.push(w);
+      continue;
+    }
+    perChar.set(c, (perChar.get(c) ?? 0) + 1);
+    out.push(w);
+  }
+  // A syllable with one common character (nǚ is all 女) still gets a full list.
+  out.push(...skipped);
+  if (out.length > 0) return out.slice(0, limit);
+
+  // Nothing in HSK (á, bò): fall back to CC-CEDICT words, ranked by their
+  // least common character, and let the UI mark them rare.
   buildCedict();
-  const have = new Set(out.map((w) => w.word));
-  const extra: (ExampleWord & { score: number })[] = [];
+  const rare: (SyllableWord & { score: number })[] = [];
   for (const e of allDictEntries()) {
-    const chars = Array.from(e.simplified);
-    if (chars.length !== 2 || have.has(e.simplified)) continue;
-    const idx = chars.indexOf(char);
-    if (idx === -1 || /[A-Z]/.test(e.pinyin)) continue;
+    if (/[A-Z]/.test(e.pinyin)) continue;
     const syls = e.pinyin.toLowerCase().split(/\s+/);
-    if (syls[idx] !== reading) continue;
+    const at = syls.indexOf(reading);
+    if (at === -1) continue;
     const gloss = usefulGloss(e.english);
     if (!gloss) continue;
-    have.add(e.simplified);
-    extra.push({ word: e.simplified, reading: syls.join(' '), gloss, score: commonness!.get(chars[1 - idx]) ?? 0 });
+    const score = Math.min(...Array.from(e.simplified).map((c) => commonness!.get(c) ?? 0));
+    rare.push({ word: e.simplified, reading: syls.join(' '), gloss: clean(gloss), at, score });
   }
-  extra.sort((a, b) => b.score - a.score);
-  for (const w of extra.slice(0, limit - out.length)) out.push({ word: w.word, reading: w.reading, gloss: w.gloss });
+  rare.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  for (const w of rare) {
+    if (out.length >= Math.min(limit, 3)) break;
+    if (seen.has(w.word)) continue;
+    seen.add(w.word);
+    out.push({ word: w.word, reading: w.reading, gloss: w.gloss, at: w.at });
+  }
   return out;
 }

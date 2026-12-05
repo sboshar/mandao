@@ -11,7 +11,7 @@ import {
   spell,
 } from './pinyinChart';
 import { allDictEntries, loadCedict } from './cedict';
-import { exampleChars, exampleWords, speakableChar } from './pinyinExamples';
+import { exampleChars, speakableChar, syllableWords } from './pinyinExamples';
 
 beforeAll(async () => {
   const text = readFileSync(resolve(__dirname, '../../public/cedict.txt'), 'utf-8');
@@ -146,11 +146,6 @@ describe('examples from CC-CEDICT', () => {
     expect(c).not.toBeNull();
     expect(exampleChars('ma', 3, 30).find((x) => x.char === c)?.unambiguous).toBe(true);
   });
-  it('finds words using the character in that reading', () => {
-    const words = exampleWords('书', 'shu1');
-    expect(words.length).toBeGreaterThan(0);
-    for (const w of words) expect(w.word).toContain('书');
-  });
   it('prefers easy HSK characters and skips proper-noun glosses', () => {
     const bo1 = exampleChars('bo', 1);
     expect(bo1.every((c) => c.level !== undefined)).toBe(true);
@@ -162,8 +157,19 @@ describe('examples from CC-CEDICT', () => {
     expect(speakableChar('shu', 3)).not.toBe('数'); // 数 is also shù
     expect(speakableChar('nü', 3)).toBe('女'); // its rǔ reading is only archaic
   });
-  it('prefers HSK words as examples', () => {
-    expect(exampleWords('书', 'shu1')[0].level).toBe(1);
+  it('gives common words containing the syllable, not just the character alone', () => {
+    const a1 = syllableWords('a', 1).map((w) => w.word);
+    expect(a1).toContain('阿姨');
+    const bo1 = syllableWords('bo', 1);
+    expect(bo1.map((w) => w.word)).toContain('玻璃');
+    expect(bo1.every((w) => w.level !== undefined)).toBe(true);
+    for (const w of bo1) expect(w.reading.split(' ')[w.at]).toBe('bo1');
+  });
+  it('fills a syllable with one common character, and marks rare fallbacks', () => {
+    expect(syllableWords('nü', 3).length).toBeGreaterThan(2);
+    const bo4 = syllableWords('bo', 4);
+    expect(bo4.length).toBeGreaterThan(0);
+    expect(bo4.every((w) => w.level === undefined)).toBe(true);
   });
   it('handles ü syllables', () => {
     expect(exampleChars('nü', 3).map((c) => c.char)).toContain('女');
