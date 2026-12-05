@@ -5,6 +5,7 @@
  * All providers use simple fetch() calls (no SDKs).
  */
 import { useAISettingsStore, DEFAULT_MODELS, type AIProvider } from '../stores/aiSettingsStore';
+import { recordRequest, recordDailyCap, parseDailyCapFrom429 } from './aiUsage';
 
 /** Default API endpoints per provider */
 const DEFAULT_ENDPOINTS: Record<AIProvider, string> = {
@@ -139,11 +140,29 @@ async function callGemini(prompt: string): Promise<string> {
 
   if (!res.ok) {
     const body = await res.text();
+    if (res.status === 429) {
+      const cap = parseDailyCapFrom429(body);
+      if (cap !== null) {
+        recordDailyCap('gemini', model, cap);
+        throw new Error(
+          `Daily limit reached for ${model}: ${cap} requests per day on the free tier. ` +
+            'It resets at midnight Pacific time, or pick another model in Settings.',
+        );
+      }
+      throw new Error(
+        `Rate limit reached for ${model}. Wait a minute and try again, or pick another model in Settings.`,
+      );
+    }
     throw new Error(`Gemini API error ${res.status}: ${truncateError(body)}`);
   }
 
   const data = await res.json();
-  return data.candidates[0].content.parts[0].text;
+  // Newer Gemini models can return several parts, including thought parts;
+  // the answer is the concatenated non-thought text, not necessarily parts[0].
+  const parts: { text?: string; thought?: boolean }[] = data.candidates?.[0]?.content?.parts ?? [];
+  const text = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+  if (!text) throw new Error(`Gemini returned no text (finish reason: ${data.candidates?.[0]?.finishReason ?? 'unknown'})`);
+  return text;
 }
 
 // ── Public API ───────────────────────────────────────────────────────
@@ -156,7 +175,10 @@ const PROVIDERS: Record<AIProvider, (prompt: string) => Promise<string>> = {
 
 /** Send a prompt to the configured AI provider and return the raw text response. */
 export async function generateCompletion(prompt: string): Promise<string> {
-  const { provider } = getConfig();
+  const { provider, model } = getConfig();
+  // Counted before the call, so a request that errors after reaching the
+  // provider is still counted, as it usually spends quota.
+  recordRequest(provider, model);
   return PROVIDERS[provider](prompt);
 }
 
