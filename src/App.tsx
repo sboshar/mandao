@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router';
 import { loadCedict } from './lib/cedict';
 import { hydrateLocalDb, isHydrated } from './db/hydrate';
@@ -27,6 +27,11 @@ import {
 } from './stores/fsrsSettingsStore';
 import * as repo from './db/repo';
 import './stores/themeStore';
+
+// Lazy so its HSK word list only downloads when the chart is opened.
+const PinyinChartPage = lazy(() =>
+  import('./pages/PinyinChartPage').then((m) => ({ default: m.PinyinChartPage })),
+);
 
 const LoadingScreen = ({ message }: { message?: string }) => (
   <div className="min-h-screen flex items-center justify-center" style={{ color: 'var(--text-tertiary)' }}>
@@ -209,6 +214,14 @@ function App() {
           <Route path="/browse" element={<BrowsePage />} />
           <Route path="/graph" element={<GraphPage />} />
           <Route path="/stats" element={<StatsPage />} />
+          <Route
+            path="/pinyin"
+            element={
+              <Suspense fallback={<LoadingScreen />}>
+                <PinyinChartPage />
+              </Suspense>
+            }
+          />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/auth/callback" element={<Navigate to="/" replace />} />
           <Route path="/reset-password" element={<Navigate to="/" replace />} />
