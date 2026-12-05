@@ -1,29 +1,26 @@
 /**
- * SRS service using FSRS v5 (ts-fsrs).
+ * SRS service. Scheduling and queue order follow Anki with FSRS on, via the
+ * port in src/lib/anki (checked against Anki's own backend by its tests).
  */
-import {
-  fsrs,
-  generatorParameters,
-  type Card as FSRSCard,
-  type Grade,
-  Rating,
-} from 'ts-fsrs';
 import * as repo from '../db/repo';
 import { enqueueSync } from '../db/repo';
 import type { SrsCard, ReviewLog, ReviewMode } from '../db/schema';
 import { v4 as uuid } from 'uuid';
 import { getDeviceId } from '../db/syncEngine';
-import { useFSRSSettingsStore, toFSRSParams } from '../stores/fsrsSettingsStore';
+import { getFSRSSettings, toSchedConfig, toQueueOptions } from '../stores/fsrsSettingsStore';
 import { getNewLimitBumpToday, getReviewLimitBumpToday } from '../lib/dailyLimits';
+import {
+  nextStates,
+  fuzzSeed,
+  inferRemainingSteps,
+  type SchedCard,
+  type CardStateNum,
+  type Rating,
+} from '../lib/anki/states';
+import { buildQueue, isIntradayLearningCard, type BuiltQueue } from '../lib/anki/queue';
+import { dayTiming } from '../lib/anki/timing';
 
-function getScheduler() {
-  const settings = useFSRSSettingsStore.getState();
-  const params = generatorParameters(toFSRSParams(settings));
-  return fsrs(params);
-}
-
-export { Rating };
-export type { Grade };
+export type Grade = Rating;
 
 export interface UndoInfo {
   cardId: string;
@@ -33,44 +30,49 @@ export interface UndoInfo {
   syncOpId: string;
 }
 
-/** Convert our SrsCard to an FSRS Card for scheduling */
-function toFSRSCard(card: SrsCard): FSRSCard {
-  return {
-    due: new Date(card.due),
-    stability: card.stability,
-    difficulty: card.difficulty,
-    elapsed_days: card.elapsedDays,
-    scheduled_days: card.scheduledDays,
-    reps: card.reps,
-    lapses: card.lapses,
-    state: card.state as 0 | 1 | 2 | 3,
-    last_review: card.lastReview ? new Date(card.lastReview) : undefined,
-  } as FSRSCard;
+export interface ReviewResult {
+  undo: UndoInfo;
+  /** The card as saved after the answer, for requeueing in the session. */
+  card: SrsCard;
 }
 
-/** Review a card with a given rating. Updates the card and logs the review. Returns undo info. */
-export async function reviewCard(
-  cardId: string,
-  rating: Grade
-): Promise<UndoInfo> {
+/** Our card → the scheduler's view of it. */
+export function toSchedCard(card: SrsCard, learnSteps: number[], relearnSteps: number[]): SchedCard {
+  const steps = card.state === 3 ? relearnSteps : learnSteps;
+  return {
+    state: card.state as CardStateNum,
+    stability: card.stability,
+    difficulty: card.difficulty,
+    lastReview: card.lastReview,
+    scheduledDays: card.scheduledDays,
+    remainingSteps: card.remainingSteps ?? inferRemainingSteps(card, steps),
+    reps: card.reps,
+    lapses: card.lapses,
+  };
+}
+
+/** Review a card with a given rating. Updates the card and logs the review. */
+export async function reviewCard(cardId: string, rating: Grade, nowMs = Date.now()): Promise<ReviewResult> {
   const card = await repo.getSrsCard(cardId);
   if (!card) throw new Error(`Card not found: ${cardId}`);
 
-  const fsrsCard = toFSRSCard(card);
-  const now = new Date();
-  const result = getScheduler().repeat(fsrsCard, now);
-  const next = result[rating].card;
+  const config = toSchedConfig(getFSRSSettings());
+  const sched = toSchedCard(card, config.learnSteps, config.relearnSteps);
+  // Anki seeds fuzz with the card id and its rep count, so the same answer
+  // on the same card always lands on the same interval.
+  const next = nextStates(sched, nowMs, config, fuzzSeed(card.id, card.reps))[rating];
 
   const newCardState = {
-    due: next.due.getTime(),
+    due: next.due,
     stability: next.stability,
     difficulty: next.difficulty,
-    elapsedDays: next.elapsed_days,
-    scheduledDays: next.scheduled_days,
+    elapsedDays: next.elapsedDays,
+    scheduledDays: next.scheduledDays,
     reps: next.reps,
     lapses: next.lapses,
     state: next.state,
-    lastReview: now.getTime(),
+    lastReview: nowMs,
+    remainingSteps: next.remainingSteps,
   };
 
   const oldCardState: Partial<SrsCard> = {
@@ -83,6 +85,7 @@ export async function reviewCard(
     lapses: card.lapses,
     state: card.state,
     lastReview: card.lastReview,
+    remainingSteps: card.remainingSteps ?? null,
   };
 
   await repo.updateSrsCard(cardId, newCardState);
@@ -92,14 +95,14 @@ export async function reviewCard(
   const log: ReviewLog = {
     id: logId,
     cardId,
-    rating: rating as 1 | 2 | 3 | 4,
+    rating,
     state: card.state,
     due: card.due,
     stability: card.stability,
     difficulty: card.difficulty,
     elapsedDays: card.elapsedDays,
     scheduledDays: card.scheduledDays,
-    reviewedAt: now.getTime(),
+    reviewedAt: nowMs,
   };
   await repo.insertReviewLog(log);
 
@@ -110,14 +113,14 @@ export async function reviewCard(
     payload: {
       id: logId,
       card_id: cardId,
-      rating: rating as number,
+      rating,
       state: card.state,
       due: card.due,
       stability: card.stability,
       difficulty: card.difficulty,
       elapsed_days: card.elapsedDays,
       scheduled_days: card.scheduledDays,
-      reviewed_at: now.getTime(),
+      reviewed_at: nowMs,
       op_id: opId,
       device_id: getDeviceId(),
       new_due: newCardState.due,
@@ -128,10 +131,14 @@ export async function reviewCard(
       new_reps: newCardState.reps,
       new_lapses: newCardState.lapses,
       new_state: newCardState.state,
+      new_remaining_steps: newCardState.remainingSteps,
     },
   });
 
-  return { cardId, logId, oldCardState, syncOpId: opId };
+  return {
+    undo: { cardId, logId, oldCardState, syncOpId: opId },
+    card: { ...card, ...newCardState },
+  };
 }
 
 /** Undo the most recent review — reverts local state and removes the pending sync op. */
@@ -141,31 +148,51 @@ export async function undoReview(undo: UndoInfo): Promise<void> {
   await repo.deletePendingSyncOp(undo.syncOpId);
 }
 
+/** Start of the current Anki day (the rollover hour, not midnight). */
+function todayStartMs(nowMs = Date.now()): number {
+  return dayTiming(nowMs, getFSRSSettings().nextDayStartsAt).dayStart;
+}
+
 /**
  * How many new cards the user can still see today, deck-wide. The cap is
  * shared across review modes — matches Anki's "new cards/day" semantic.
  * Adds any "Increase today's new card limit" bump the user has applied.
  */
 async function newCardsRemainingToday(deckId: string, newCardsPerDay: number): Promise<number> {
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayLogs = await repo.getReviewLogsSince(todayStart.getTime());
-  const todayNewCardIds = new Set(todayLogs.map((r) => r.cardId));
-  const todayCards = await repo.getSrsCardsByIds([...todayNewCardIds]);
-  const newReviewedToday = todayCards.filter((c) => c.reps === 1).length;
+  const todayLogs = await repo.getReviewLogsSince(todayStartMs());
+  // A card first answered today was new when it was answered (its log's state is 0).
+  const newReviewedToday = new Set(todayLogs.filter((r) => r.state === 0).map((r) => r.cardId)).size;
   const cap = newCardsPerDay + getNewLimitBumpToday(deckId);
   return Math.max(0, cap - newReviewedToday);
 }
 
-/** Get review queue for a deck, optionally filtered by review mode and/or tags */
+/**
+ * How many new cards to deliver after the review bucket is filled. Anki's
+ * default has the two caps share a budget; the newCardsIgnoreReviewLimit
+ * toggle reverts to independent caps.
+ */
+function newCardSlots(newRemaining: number, reviewLimit: number, reviewBucketSize: number): number {
+  if (getFSRSSettings().newCardsIgnoreReviewLimit) return newRemaining;
+  return Math.min(newRemaining, Math.max(0, reviewLimit - reviewBucketSize));
+}
+
+/**
+ * Today's study queue for a deck, optionally filtered by review mode and/or
+ * tags, built the way Anki builds it: intraday learning in its own queue;
+ * interday learning, reviews (shuffled within each day) and new cards mixed
+ * into the main queue, within the daily limits.
+ */
 export async function getReviewQueue(
   deckId: string,
   modeFilter?: ReviewMode | 'both',
-  tagFilter?: string[] | null
-): Promise<SrsCard[]> {
-  const now = Date.now();
+  tagFilter?: string[] | null,
+  nowMs = Date.now(),
+): Promise<BuiltQueue> {
+  const settings = getFSRSSettings();
   const deck = await repo.getDeck(deckId);
-  if (!deck) return [];
+  if (!deck) {
+    return { intraday: [], main: [], counts: { newCount: 0, reviewCount: 0, interdayLearningCount: 0 }, reviewBacklog: 0, newBacklog: 0 };
+  }
 
   // If filtering by tags, get the set of matching sentence IDs (union of all selected tags)
   let tagSentenceIds: Set<string> | null = null;
@@ -180,9 +207,7 @@ export async function getReviewQueue(
     !tagSentenceIds || tagSentenceIds.has(c.sentenceId);
   const ok = (c: SrsCard) => modeOk(c) && tagOk(c);
 
-  // Fetch all cards for this deck in relevant states
-  // Learning (1) + Relearning (3) + Review (2) + New (0)
-  const [learningRelearning, reviewCards, newCards, newRemaining] = await Promise.all([
+  const [learning, reviews, newCards, newRemaining] = await Promise.all([
     repo.getSrsCardsByDeckAndStates(deckId, [1, 3]),
     repo.getSrsCardsByDeckAndState(deckId, 2),
     repo.getSrsCardsByDeckAndState(deckId, 0),
@@ -190,58 +215,29 @@ export async function getReviewQueue(
   ]);
 
   const reviewLimit = deck.reviewsPerDay + getReviewLimitBumpToday(deckId);
-  const dueLearning = learningRelearning.filter((c) => c.due <= now && ok(c));
-  const { intraday, interday } = partitionLearning(dueLearning);
-  const dueReview = reviewCards.filter((c) => c.due <= now && ok(c));
-  const reviewBucket = [...interday, ...dueReview].slice(0, reviewLimit);
-  const newCap = newCardSlots(newRemaining, reviewLimit, reviewBucket.length);
-  const dueNew = newCards.filter((c) => ok(c)).slice(0, newCap);
-
-  return [...intraday, ...reviewBucket, ...dueNew];
+  return buildQueue(
+    {
+      learning: learning.filter(ok),
+      review: reviews.filter(ok),
+      newCards: newCards.filter(ok),
+      reviewLimit,
+      newLimit: (gathered) => newCardSlots(newRemaining, reviewLimit, gathered),
+    },
+    toQueueOptions(settings),
+    nowMs,
+  );
 }
 
 /**
- * Per Anki, a learning/relearning card is intraday only when its step both
- * (a) is sub-day AND (b) does not cross the day boundary between
- * lastReview and due. From the Anki docs:
- *
- *   "if the step crosses a day boundary, the delay is automatically
- *   converted to days" (deck-options#day-boundaries)
- *
- * Anki rewrites the scheduled interval at scheduling time so a 6-hour step
- * taken at 11pm becomes a 1-day step; ts-fsrs does not. We detect the same
- * condition by comparing lastReview's calendar day with due's. Different
- * days → step crossed midnight → interday.
+ * Cards today's queue won't show: reviews and interday learning due after
+ * today, and intraday learning due beyond the learn-ahead limit.
  */
-function isIntradayLearning(c: SrsCard): boolean {
-  if (c.scheduledDays >= 1) return false;
-  // No lastReview → freshly-seeded mid-step card; treat as intraday so it
-  // doesn't accidentally consume a review-bucket slot.
-  if (!c.lastReview) return true;
-  return startOfDayMs(c.lastReview) === startOfDayMs(c.due);
-}
-
-function partitionLearning(cards: SrsCard[]): { intraday: SrsCard[]; interday: SrsCard[] } {
-  const intraday: SrsCard[] = [];
-  const interday: SrsCard[] = [];
-  for (const c of cards) (isIntradayLearning(c) ? intraday : interday).push(c);
-  return { intraday, interday };
-}
-
-/**
- * How many new cards to deliver after the review bucket is filled. Anki's
- * default has the two caps share a budget; the newCardsIgnoreReviewLimit
- * toggle reverts to independent caps.
- */
-function newCardSlots(newRemaining: number, reviewLimit: number, reviewBucketSize: number): number {
-  if (useFSRSSettingsStore.getState().newCardsIgnoreReviewLimit) return newRemaining;
-  return Math.min(newRemaining, Math.max(0, reviewLimit - reviewBucketSize));
-}
-
-function startOfDayMs(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+function notDueTodayFilter(nowMs: number): (c: SrsCard) => boolean {
+  const settings = getFSRSSettings();
+  const { nextDayAt } = dayTiming(nowMs, settings.nextDayStartsAt);
+  const learnAheadCutoff = nowMs + settings.learnAheadMinutes * 60_000;
+  return (c) =>
+    isIntradayLearningCard(c, settings.nextDayStartsAt) ? c.due > learnAheadCutoff : c.due >= nextDayAt;
 }
 
 /**
@@ -276,8 +272,9 @@ export async function getStudyAheadQueue(
     repo.getSrsCardsByDeckAndState(deckId, 2),
   ]);
 
+  const notDueToday = notDueTodayFilter(now);
   const future = [...learningRelearning, ...reviewCards]
-    .filter((c) => c.due > now && modeOk(c) && tagOk(c))
+    .filter((c) => notDueToday(c) && modeOk(c) && tagOk(c))
     .sort((a, b) => a.due - b.due);
 
   return typeof limit === 'number' ? future.slice(0, limit) : future;
@@ -411,8 +408,7 @@ export interface DueBreakdown {
  * Also surfaces "what could be unlocked": newBacklog/reviewBacklog (cards
  * the daily caps are holding back) and futureCount (study-ahead candidates).
  */
-export async function getDueBreakdown(deckId: string): Promise<DueBreakdown> {
-  const now = Date.now();
+export async function getDueBreakdown(deckId: string, nowMs = Date.now()): Promise<DueBreakdown> {
   const deck = await repo.getDeck(deckId);
   if (!deck) {
     const empty = EMPTY_MODE_STATE;
@@ -426,6 +422,10 @@ export async function getDueBreakdown(deckId: string): Promise<DueBreakdown> {
     };
   }
 
+  const settings = getFSRSSettings();
+  const opts = toQueueOptions(settings);
+  const learnAheadCutoff = nowMs + settings.learnAheadMinutes * 60_000;
+
   const [newCards, learningCards, reviewCards, newRemaining] = await Promise.all([
     repo.getSrsCardsByDeckAndState(deckId, 0),
     repo.getSrsCardsByDeckAndStates(deckId, [1, 3]),
@@ -434,10 +434,7 @@ export async function getDueBreakdown(deckId: string): Promise<DueBreakdown> {
   ]);
 
   const reviewLimit = deck.reviewsPerDay + getReviewLimitBumpToday(deckId);
-  const dueLearning = learningCards.filter((c) => c.due <= now);
-  const { intraday, interday } = partitionLearning(dueLearning);
-  const dueReview = reviewCards.filter((c) => c.due <= now);
-  const futureCards = [...learningCards, ...reviewCards].filter((c) => c.due > now);
+  const futureCards = [...learningCards, ...reviewCards].filter(notDueTodayFilter(nowMs));
 
   const modes: (ReviewMode | 'all')[] = ['all', 'en-to-zh', 'zh-to-en', 'py-to-en-zh', 'listen-type', 'speak'];
   const byMode: ModeCounts = { 'en-to-zh': 0, 'zh-to-en': 0, 'py-to-en-zh': 0, 'listen-type': 0, 'speak': 0 };
@@ -445,26 +442,31 @@ export async function getDueBreakdown(deckId: string): Promise<DueBreakdown> {
 
   for (const m of modes) {
     const modeOk = (c: SrsCard) => m === 'all' || c.reviewMode === m;
-    const modeNewTotal = newCards.filter(modeOk).length;
-    const modeIntradayTotal = intraday.filter(modeOk).length;
-    const modeInterdayTotal = interday.filter(modeOk).length;
-    const modeDueReviewTotal = dueReview.filter(modeOk).length;
-    const modeReviewBucketTotal = modeInterdayTotal + modeDueReviewTotal;
-
-    const rc = Math.min(modeReviewBucketTotal, reviewLimit);
-    const reviewBacklog = Math.max(0, modeReviewBucketTotal - reviewLimit);
-    const newSlots = newCardSlots(newRemaining, reviewLimit, rc);
-    const nc = Math.min(modeNewTotal, newSlots);
+    // The same build getReviewQueue does, so the counts match what Study delivers.
+    const q = buildQueue(
+      {
+        learning: learningCards.filter(modeOk),
+        review: reviewCards.filter(modeOk),
+        newCards: newCards.filter(modeOk),
+        reviewLimit,
+        newLimit: (gathered) => newCardSlots(newRemaining, reviewLimit, gathered),
+      },
+      opts,
+      nowMs,
+    );
+    // Anki's learning count: intraday cards due now or within learn-ahead.
+    const learningCount = q.intraday.filter((c) => c.due <= learnAheadCutoff).length;
+    const reviewCount = q.counts.reviewCount + q.counts.interdayLearningCount;
 
     byModeAndState[m] = {
-      newCount: nc,
-      learningCount: modeIntradayTotal,
-      reviewCount: rc,
-      newBacklog: Math.max(0, modeNewTotal - newSlots),
-      reviewBacklog,
+      newCount: q.counts.newCount,
+      learningCount,
+      reviewCount,
+      newBacklog: q.newBacklog,
+      reviewBacklog: q.reviewBacklog,
       futureCount: futureCards.filter(modeOk).length,
     };
-    if (m !== 'all') byMode[m] = nc + modeIntradayTotal + rc;
+    if (m !== 'all') byMode[m] = q.counts.newCount + learningCount + reviewCount;
   }
 
   return { byMode, byModeAndState };

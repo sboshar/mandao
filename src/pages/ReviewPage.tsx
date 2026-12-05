@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router';
 import { useReviewStore } from '../stores/reviewStore';
+import { getFSRSSettings } from '../stores/fsrsSettingsStore';
 import { getReviewQueue, getStudyAheadQueue, getDueBreakdown, type DueBreakdown } from '../services/srs';
 import { getAllTags } from '../services/ingestion';
 import { ReviewCard } from '../components/ReviewCard';
@@ -25,8 +26,9 @@ export function ReviewPage() {
   const { deckId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { setQueue, reset } = useReviewStore();
-  const remainingCount = useReviewStore((s) => s.queue.length - s.currentIndex);
+  const { setQueue, setBuiltQueue, reset } = useReviewStore();
+  const remainingCount = useReviewStore((s) => s.remaining());
+  const waiting = useReviewStore((s) => s.waitingUntil() !== null);
   const [mode, setMode] = useState<ModeOption>('en-to-zh');
   const [started, setStarted] = useState(false);
   const [allTags, setAllTags] = useState<string[]>([]);
@@ -37,7 +39,8 @@ export function ReviewPage() {
   const [breakdown, setBreakdown] = useState<DueBreakdown | null>(null);
   const autoStarted = useRef(false);
 
-  const isSessionDone = started && remainingCount === 0;
+  // Learning cards still to come later today keep the session open.
+  const isSessionDone = started && remainingCount === 0 && !waiting;
 
   useEffect(() => {
     getAllTags().then(setAllTags);
@@ -50,10 +53,14 @@ export function ReviewPage() {
       const effectiveDeckId = deckId ?? (await ensureDefaultDeck());
       setActiveDeckId(effectiveDeckId);
       const tags = filterTags.length > 0 ? filterTags : null;
-      const queue = studyAhead !== undefined
-        ? await getStudyAheadQueue(effectiveDeckId, selectedMode, tags, studyAhead === 'all' ? undefined : studyAhead)
-        : await getReviewQueue(effectiveDeckId, selectedMode, tags);
-      setQueue(queue);
+      const settings = getFSRSSettings();
+      const sessionOpts = { learnAheadSecs: settings.learnAheadMinutes * 60, rolloverHour: settings.nextDayStartsAt };
+      if (studyAhead !== undefined) {
+        const cards = await getStudyAheadQueue(effectiveDeckId, selectedMode, tags, studyAhead === 'all' ? undefined : studyAhead);
+        setQueue(cards, sessionOpts);
+      } else {
+        setBuiltQueue(await getReviewQueue(effectiveDeckId, selectedMode, tags), sessionOpts);
+      }
       setStarted(true);
     } finally {
       setLoading(false);

@@ -132,6 +132,8 @@ function srsCardToRow(c: SrsCard, userId: string) {
     elapsed_days: c.elapsedDays, scheduled_days: c.scheduledDays,
     reps: c.reps, lapses: c.lapses, state: c.state,
     last_review: c.lastReview, created_at: c.createdAt,
+    // Only sent when known, so inserts still work before migration 014.
+    ...(c.remainingSteps != null ? { remaining_steps: c.remainingSteps } : {}),
   };
 }
 
@@ -276,6 +278,7 @@ export async function updateSrsCard(id: string, updates: Partial<SrsCard>): Prom
   if (updates.lapses !== undefined) row.lapses = updates.lapses;
   if (updates.state !== undefined) row.state = updates.state;
   if (updates.lastReview !== undefined) row.last_review = updates.lastReview;
+  if (updates.remainingSteps !== undefined) row.remaining_steps = updates.remainingSteps;
   throwOnError(await supabase.from('srs_cards').update(row).eq('id', id));
 }
 

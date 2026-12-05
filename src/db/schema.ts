@@ -237,6 +237,8 @@ export interface CardFace {
   showAudio: boolean;
 }
 
+import type { NewGatherOrder, NewSortOrder, ReviewOrder, ReviewMix } from '../lib/anki/queue';
+
 export type ReviewMode = 'en-to-zh' | 'zh-to-en' | 'py-to-en-zh' | 'listen-type' | 'speak';
 
 // ============================================================
@@ -260,6 +262,11 @@ export interface SrsCard {
   /** 0=new, 1=learning, 2=review, 3=relearning */
   state: number;
   lastReview: number | null;
+  /**
+   * Learning/relearning steps left, as in Anki. Null or missing for cards
+   * reviewed before it was tracked; the scheduler infers it then.
+   */
+  remainingSteps?: number | null;
   lastAnsweredAt?: number | null;
   createdAt: number;
   updatedAt?: number;
@@ -272,8 +279,6 @@ export interface SrsCard {
 export interface FSRSSettings {
   requestRetention: number;
   maximumInterval: number;
-  enableFuzz: boolean;
-  enableShortTerm: boolean;
   learningSteps: string[];
   relearningSteps: string[];
   /**
@@ -283,6 +288,18 @@ export interface FSRSSettings {
    * even if newCardsPerDay still has room.
    */
   newCardsIgnoreReviewLimit: boolean;
+  // Anki's display order options (deck options → Display Order).
+  newGatherOrder: NewGatherOrder;
+  newSortOrder: NewSortOrder;
+  reviewOrder: ReviewOrder;
+  /** Where new cards go relative to reviews. */
+  newMix: ReviewMix;
+  /** Where interday learning cards go relative to reviews. */
+  interdayLearningMix: ReviewMix;
+  /** Anki's learn-ahead limit: show learning cards this early when nothing else is left. */
+  learnAheadMinutes: number;
+  /** Anki's "next day starts at": hour (0-23) when the review day rolls over. */
+  nextDayStartsAt: number;
 }
 
 export interface Deck {
