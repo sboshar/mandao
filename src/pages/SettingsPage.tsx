@@ -11,7 +11,8 @@ import { useSyncStore } from '../stores/syncStore';
 import { runSync } from '../db/syncEngine';
 import { useFSRSSettingsStore } from '../stores/fsrsSettingsStore';
 import { generateCompletion } from '../services/aiProvider';
-import { isAIConfigured } from '../services/aiProvider';
+import { isAIConfigured, configuredModel } from '../services/aiProvider';
+import { getUsage, subscribeUsage } from '../services/aiUsage';
 import { downloadAnkiExport } from '../services/ankiExport';
 import { importFromAnki, type ImportProgress } from '../services/ankiImport';
 import { importFromApkg, downloadApkgExport, analyzeApkg, type ApkgFieldInfo } from '../services/ankiApkg';
@@ -607,7 +608,9 @@ function AISection() {
                       style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                     >
                       {options.map((o) => (
-                        <option key={o.id} value={o.id}>{o.label}</option>
+                        <option key={o.id} value={o.id}>
+                          {o.label}{o.freeTier ? ` · ${o.freeTier.rpd}/day free` : ''}
+                        </option>
                       ))}
                       <option value="__custom__">Custom model...</option>
                     </select>
@@ -626,6 +629,8 @@ function AISection() {
                 );
               })()}
             </div>
+
+            <AIUsageLine provider={settings.provider} />
 
             {/* Test Connection */}
             <div className="flex items-center gap-3">
@@ -655,6 +660,66 @@ function AISection() {
         <p>For best security: use API keys with spending limits, and rotate them periodically.</p>
       </div>
     </div>
+  );
+}
+
+/**
+ * Requests used today and in total for the selected model, against its daily
+ * cap. Counted on this device only (see aiUsage.ts), and said so, since Google
+ * counts per project and another device can spend the same quota.
+ */
+function AIUsageLine({ provider }: { provider: AIProvider }) {
+  const model = configuredModel();
+  const [, bump] = useState(0);
+  useEffect(() => subscribeUsage(() => bump((n) => n + 1)), []);
+  if (!model) return null;
+
+  const u = getUsage(provider, model);
+  const nearCap = u.dailyCap !== null && u.today >= u.dailyCap * 0.8;
+  const atCap = u.dailyCap !== null && u.today >= u.dailyCap;
+
+  return (
+    <div className="text-xs p-2 rounded space-y-0.5" style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}>
+      <p>
+        <span className="font-medium">Today:</span>{' '}
+        <span style={{ color: atCap ? 'var(--danger)' : nearCap ? 'var(--warning, var(--text-primary))' : 'var(--text-primary)' }}>
+          {u.today}
+          {u.dailyCap !== null ? ` / ${u.dailyCap}` : ''} requests
+        </span>
+        {u.dailyCap !== null && <> · resets at midnight Pacific</>}
+        {' · '}
+        <span className="font-medium">Total:</span> {u.total}
+      </p>
+      {u.dailyCap !== null ? (
+        <p style={{ color: 'var(--text-tertiary)' }}>
+          {u.capLearned ? 'Daily limit as reported by Google' : 'Free-tier limit'}
+          {u.perMinuteCap !== null ? `, ${u.perMinuteCap} per minute` : ''}. Counted on this device only.
+        </p>
+      ) : (
+        <p style={{ color: 'var(--text-tertiary)' }}>No fixed daily limit for this provider. Counted on this device only.</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Each imported sentence is one model request, so an import larger than what
+ * is left of today's cap stops partway with a quota error. Say so up front.
+ */
+function ImportQuotaWarning({ count }: { count: number }) {
+  const provider = useAISettingsStore((s) => s.provider);
+  const model = configuredModel();
+  if (!model || count === 0) return null;
+  const u = getUsage(provider, model);
+  if (u.dailyCap === null) return null;
+  const left = Math.max(0, u.dailyCap - u.today);
+  if (count <= left) return null;
+  return (
+    <p className="text-xs p-2 rounded" style={{ background: 'var(--warning-subtle, var(--bg-inset))', color: 'var(--warning, var(--text-secondary))' }}>
+      Each sentence uses one request. {model} has about {left} of {u.dailyCap} left today, so this import
+      will stop after roughly {left} sentence{left === 1 ? '' : 's'}. Import fewer, or switch to a model with a
+      higher daily limit in AI settings.
+    </p>
   );
 }
 
@@ -1070,6 +1135,8 @@ function AnkiSection() {
             <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
               Click to toggle. Shift-click for range. Drag to select multiple.
             </p>
+
+            <ImportQuotaWarning count={selectedNotes.size} />
 
             {/* Actions */}
             <div className="flex gap-2">
