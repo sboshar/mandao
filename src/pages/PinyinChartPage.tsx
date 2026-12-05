@@ -1,0 +1,630 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import {
+  FINALS,
+  INITIALS,
+  TONES,
+  TONE_MARK_RULE,
+  markTone,
+  specialNotes,
+  spell,
+  type SpecialNote,
+  type ToneNumber,
+} from '../lib/pinyinChart';
+import { exampleChars, exampleWords, speakableChar, type ExampleChar } from '../lib/pinyinExamples';
+import { numericStringToDiacritic } from '../services/toneSandhi';
+import { speakChinese } from '../services/audio';
+import * as repo from '../db/repo';
+import type { Meaning } from '../db/schema';
+
+type Selection =
+  | { kind: 'tone'; tone: ToneNumber | 5 }
+  | { kind: 'initial'; id: string }
+  | { kind: 'final'; id: string }
+  | { kind: 'syllable'; initial: string; final: string };
+
+const TONE_NUMBERS: ToneNumber[] = [1, 2, 3, 4];
+
+/** Chart columns with the no-initial column first, so a, yi, wu, yu lead their rows. */
+const COLUMNS = [...INITIALS.filter((i) => i.id === ''), ...INITIALS.filter((i) => i.id !== '')];
+
+const GROUP_LABEL: Record<string, string> = {
+  a: 'a, o, e finals',
+  i: 'i finals',
+  u: 'u finals',
+  ü: 'ü finals',
+};
+
+const toneColor = (t: ToneNumber | 5) => `var(--tone-${t})`;
+
+/** The written final shown in a row header: iou is written iu after a consonant. */
+function finalLabel(f: (typeof FINALS)[number]) {
+  return f.written ? `${f.id} (${f.written})` : f.id;
+}
+
+/**
+ * Every special case in the chart, once each, with the first syllable that
+ * shows it. Built from specialNotes so the list and the cells never disagree.
+ */
+function allSpecialCases(): { note: SpecialNote; example: string }[] {
+  const seen = new Map<string, { note: SpecialNote; example: string }>();
+  for (const f of FINALS) {
+    for (const i of INITIALS) {
+      const s = spell(i.id, f.id);
+      if (!s) continue;
+      for (const note of specialNotes(i.id, f.id)) {
+        if (!seen.has(note.id)) seen.set(note.id, { note, example: s });
+      }
+    }
+  }
+  const rank = (id: string) => {
+    const i = CASE_ORDER.indexOf(id);
+    return i === -1 ? CASE_ORDER.length : i;
+  };
+  return [...seen.values()].sort((a, b) => rank(a.note.id) - rank(b.note.id));
+}
+
+/** Most surprising first: the silent y/w and hidden vowels trip learners up most. */
+const CASE_ORDER = [
+  'yu-is-u', 'yw-spelling', 'u-after-jqx', 'nu-vs-nü', 'bo-is-buo', 'iu-is-iou', 'ui-is-uei',
+  'un-is-uen', 'un-is-ün', 'zi-buzz', 'zhi-buzz', 'e-is-uh', 'ian-is-yen', 'ong-is-oong', 'letter-trap',
+];
+
+/** Your own saved words that use this syllable, in any tone. */
+function wordsWithSyllable(meanings: Meaning[], syllable: string): Meaning[] {
+  return meanings
+    .filter((m) =>
+      m.pinyinNumeric
+        .toLowerCase()
+        .replace(/u:|v/g, 'ü')
+        .split(/\s+/)
+        .some((p) => p.replace(/[1-5]$/, '') === syllable),
+    )
+    .slice(0, 8);
+}
+
+export function PinyinChartPage() {
+  const navigate = useNavigate();
+  const [tone, setTone] = useState<ToneNumber | 5>(1);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [meanings, setMeanings] = useState<Meaning[]>([]);
+  const specialCases = useMemo(() => allSpecialCases(), []);
+
+  useEffect(() => {
+    repo.getAllMeanings().then(setMeanings).catch(() => setMeanings([]));
+  }, []);
+
+  useEffect(() => {
+    if (!selection) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelection(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selection]);
+
+  const chooseTone = (t: ToneNumber | 5) => {
+    setTone(t);
+    setSelection({ kind: 'tone', tone: t });
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto p-4 sm:p-6 pb-24">
+      <div className="flex items-center justify-between mb-4">
+        <button
+          onClick={() => navigate('/')}
+          className="px-3 py-1 rounded text-sm transition-colors"
+          style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
+        >
+          &larr; Back
+        </button>
+        <h1 className="text-xl font-bold">Pinyin chart</h1>
+        <div className="w-16" />
+      </div>
+
+      <p className="text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>
+        Tap a tone to hear how it moves, a column or row heading for how that sound is made, or a
+        syllable for its spelling traps and examples.
+      </p>
+
+      {/* Tones */}
+      <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Tones">
+        {TONES.map((t) => (
+          <button
+            key={t.tone}
+            onClick={() => chooseTone(t.tone)}
+            aria-pressed={tone === t.tone}
+            className="px-3 py-2 min-h-[44px] rounded-lg text-sm font-medium transition-colors"
+            style={{
+              background: tone === t.tone ? toneColor(t.tone) : 'var(--bg-inset)',
+              color: tone === t.tone ? 'var(--text-inverted)' : toneColor(t.tone),
+            }}
+          >
+            {markTone('ma', t.tone)} · {t.name}
+          </button>
+        ))}
+      </div>
+
+      {/* Chart */}
+      <div
+        className="overflow-auto rounded-lg border max-h-[70vh]"
+        style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+      >
+        <table className="border-separate border-spacing-0 text-sm">
+          <thead>
+            <tr>
+              <th
+                className="sticky top-0 left-0 z-30 px-2 py-2 text-xs font-normal text-left"
+                style={{ background: 'var(--bg-inset)', color: 'var(--text-tertiary)' }}
+              >
+                final ↓ / initial →
+              </th>
+              {COLUMNS.map((i) => (
+                <th key={i.id || 'zero'} className="sticky top-0 z-20 p-0" style={{ background: 'var(--bg-inset)' }}>
+                  <button
+                    onClick={() => setSelection({ kind: 'initial', id: i.id })}
+                    className="w-full px-2 py-2 font-semibold"
+                    title={i.id ? `How to say ${i.id}` : 'No initial consonant'}
+                  >
+                    {i.id || '∅'}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {FINALS.map((f, idx) => {
+              const groupStart = idx === 0 || FINALS[idx - 1].group !== f.group;
+              return (
+                <FinalRow
+                  key={f.id}
+                  final={f}
+                  groupStart={groupStart}
+                  tone={tone}
+                  selected={selection}
+                  onSelect={setSelection}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Special cases */}
+      <section className="mt-8">
+        <h2 className="text-lg font-semibold mb-1">Where spelling and sound part ways</h2>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+          Every special case in the chart. Tap an example to open it.
+        </p>
+        <div className="grid sm:grid-cols-2 gap-3">
+          {specialCases.map(({ note, example }) => (
+            <div
+              key={note.id}
+              className="rounded-lg p-3 border"
+              style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+            >
+              <div className="flex items-baseline justify-between gap-2 mb-1">
+                <h3 className="font-semibold text-sm">{note.title}</h3>
+                <button
+                  className="text-sm underline shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                  onClick={() => {
+                    const cell = findCell(example);
+                    if (cell) setSelection({ kind: 'syllable', ...cell });
+                  }}
+                >
+                  {example}
+                </button>
+              </div>
+              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                {note.text}
+              </p>
+            </div>
+          ))}
+          <div
+            className="rounded-lg p-3 border"
+            style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+          >
+            <h3 className="font-semibold text-sm mb-1">Where the tone mark goes</h3>
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              {TONE_MARK_RULE}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {selection && (
+        <DetailSheet
+          selection={selection}
+          meanings={meanings}
+          onClose={() => setSelection(null)}
+          onSelect={setSelection}
+        />
+      )}
+    </div>
+  );
+}
+
+function findCell(syllable: string): { initial: string; final: string } | null {
+  for (const i of INITIALS) for (const f of FINALS) if (spell(i.id, f.id) === syllable) return { initial: i.id, final: f.id };
+  return null;
+}
+
+function FinalRow({
+  final: f,
+  groupStart,
+  tone,
+  selected,
+  onSelect,
+}: {
+  final: (typeof FINALS)[number];
+  groupStart: boolean;
+  tone: ToneNumber | 5;
+  selected: Selection | null;
+  onSelect: (s: Selection) => void;
+}) {
+  const borderTop = groupStart ? '2px solid var(--border-strong)' : '1px solid var(--border)';
+  return (
+    <tr>
+      <th
+        className="sticky left-0 z-10 p-0 text-left"
+        style={{ background: 'var(--bg-inset)', borderTop }}
+        title={groupStart ? GROUP_LABEL[f.group] : undefined}
+      >
+        <button
+          onClick={() => onSelect({ kind: 'final', id: f.id })}
+          className="w-full px-2 py-1.5 font-semibold text-left whitespace-nowrap"
+        >
+          {finalLabel(f)}
+        </button>
+      </th>
+      {COLUMNS.map((i) => {
+        const s = spell(i.id, f.id);
+        const isSel =
+          selected?.kind === 'syllable' && selected.initial === i.id && selected.final === f.id;
+        return (
+          <td key={i.id || 'zero'} className="p-0 text-center" style={{ borderTop }}>
+            {s && (
+              <button
+                onClick={() => onSelect({ kind: 'syllable', initial: i.id, final: f.id })}
+                className="w-full min-w-[3.25rem] px-1.5 py-1.5 rounded transition-colors"
+                style={{
+                  color: toneColor(tone),
+                  background: isSel ? 'var(--accent-subtle)' : undefined,
+                  outline: isSel ? '2px solid var(--accent)' : undefined,
+                  // Mark the cells with a spelling trap so they're findable at a glance.
+                  textDecoration: specialNotes(i.id, f.id).length ? 'underline dotted' : undefined,
+                  textUnderlineOffset: '3px',
+                }}
+              >
+                {markTone(s, tone)}
+              </button>
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
+function DetailSheet({
+  selection,
+  meanings,
+  onClose,
+  onSelect,
+}: {
+  selection: Selection;
+  meanings: Meaning[];
+  onClose: () => void;
+  onSelect: (s: Selection) => void;
+}) {
+  return (
+    <>
+      <div className="fixed inset-0 z-40" style={{ background: 'rgba(0,0,0,0.25)' }} onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed z-50 inset-x-0 bottom-0 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:top-4 sm:w-[28rem] max-h-[80vh] sm:max-h-none overflow-y-auto rounded-t-2xl sm:rounded-2xl p-5"
+        style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}
+      >
+        <button
+          onClick={onClose}
+          aria-label="Close"
+          className="float-right w-9 h-9 rounded-full text-lg"
+          style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
+        >
+          ×
+        </button>
+        {selection.kind === 'tone' && <ToneDetail tone={selection.tone} />}
+        {selection.kind === 'initial' && <PartDetail kind="initial" id={selection.id} onSelect={onSelect} />}
+        {selection.kind === 'final' && <PartDetail kind="final" id={selection.id} onSelect={onSelect} />}
+        {selection.kind === 'syllable' && (
+          <SyllableDetail
+            key={`${selection.initial}-${selection.final}`}
+            initial={selection.initial}
+            final={selection.final}
+            meanings={meanings}
+            onSelect={onSelect}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+function ToneDetail({ tone }: { tone: ToneNumber | 5 }) {
+  const t = TONES.find((x) => x.tone === tone)!;
+  const examples = exampleChars('ma', tone, 1);
+  const say = speakableChar('ma', tone) ?? examples[0]?.char;
+  return (
+    <div>
+      <h2 className="text-2xl font-bold mb-1" style={{ color: toneColor(tone) }}>
+        {t.name}
+      </h2>
+      <p className="text-sm mb-3" style={{ color: 'var(--text-tertiary)' }}>
+        Pitch {t.contour.split('').join(' → ')} on a 1 (low) to 5 (high) scale
+      </p>
+      <ToneContour contour={t.contour} tone={tone} />
+      <p className="mt-3 mb-4">{t.how}</p>
+      {say && (
+        <button
+          onClick={() => speakChinese(say)}
+          className="px-4 py-2 min-h-[44px] rounded-lg font-medium"
+          style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+        >
+          ▶ {markTone('ma', tone)} {say}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A small pitch drawing: x is time, y is Chao's 1–5 pitch scale. */
+function ToneContour({ contour, tone }: { contour: string; tone: ToneNumber | 5 }) {
+  const levels = contour.split('').map(Number);
+  const w = 160;
+  const h = 70;
+  const y = (lvl: number) => h - 6 - ((lvl - 1) / 4) * (h - 12);
+  const pts = levels.map((lvl, i) => `${6 + (i / Math.max(1, levels.length - 1)) * (w - 12)},${y(lvl)}`);
+  return (
+    <svg width={w} height={h} aria-hidden="true" style={{ background: 'var(--bg-inset)', borderRadius: 8 }}>
+      {[1, 2, 3, 4, 5].map((l) => (
+        <line key={l} x1={0} x2={w} y1={y(l)} y2={y(l)} stroke="var(--border)" />
+      ))}
+      {levels.length === 1 ? (
+        <circle cx={w / 2} cy={y(levels[0])} r={5} fill={toneColor(tone)} />
+      ) : (
+        <polyline points={pts.join(' ')} fill="none" stroke={toneColor(tone)} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
+function PartDetail({
+  kind,
+  id,
+  onSelect,
+}: {
+  kind: 'initial' | 'final';
+  id: string;
+  onSelect: (s: Selection) => void;
+}) {
+  const part = (kind === 'initial' ? INITIALS : FINALS).find((p) => p.id === id)!;
+  const syllables =
+    kind === 'initial'
+      ? FINALS.map((f) => ({ initial: id, final: f.id, s: spell(id, f.id) }))
+      : INITIALS.map((i) => ({ initial: i.id, final: id, s: spell(i.id, id) }));
+  const title = kind === 'initial' ? (id ? `Initial ${id}` : 'No initial') : `Final ${id}`;
+  return (
+    <div>
+      <h2 className="text-2xl font-bold mb-1">{title}</h2>
+      {part.written && (
+        <p className="text-sm mb-1" style={{ color: 'var(--text-tertiary)' }}>
+          Written {part.written} after a consonant
+        </p>
+      )}
+      <p className="mb-2">
+        Sounds like <strong>{part.sounds}</strong>
+      </p>
+      <p className="mb-4" style={{ color: 'var(--text-secondary)' }}>
+        {part.how}
+      </p>
+      <h3 className="text-sm font-semibold mb-2">Syllables</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {syllables
+          .filter((x) => x.s)
+          .map((x) => (
+            <button
+              key={x.s}
+              onClick={() => onSelect({ kind: 'syllable', initial: x.initial, final: x.final })}
+              className="px-2 py-1 rounded text-sm"
+              style={{ background: 'var(--bg-inset)' }}
+            >
+              {x.s}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+function SyllableDetail({
+  initial,
+  final,
+  meanings,
+  onSelect,
+}: {
+  initial: string;
+  final: string;
+  meanings: Meaning[];
+  onSelect: (s: Selection) => void;
+}) {
+  const syllable = spell(initial, final)!;
+  const ini = INITIALS.find((i) => i.id === initial)!;
+  const fin = FINALS.find((f) => f.id === final)!;
+  const notes = specialNotes(initial, final);
+  const [openChar, setOpenChar] = useState<ExampleChar | null>(null);
+
+  const byTone = useMemo(
+    () =>
+      TONE_NUMBERS.map((t) => ({
+        tone: t,
+        chars: exampleChars(syllable, t, 5),
+        say: speakableChar(syllable, t),
+      })),
+    [syllable],
+  );
+  const yours = useMemo(() => wordsWithSyllable(meanings, syllable), [meanings, syllable]);
+
+  return (
+    <div>
+      <h2 className="text-3xl font-bold mb-3">{syllable}</h2>
+
+      {/* Tones, tap to hear */}
+      <div className="grid grid-cols-4 gap-2 mb-4">
+        {byTone.map(({ tone, chars, say }) => (
+          <button
+            key={tone}
+            disabled={!say && !chars.length}
+            onClick={() => speakChinese(say ?? chars[0].char)}
+            className="py-2 min-h-[52px] rounded-lg text-lg font-semibold disabled:opacity-30"
+            style={{ background: 'var(--bg-inset)', color: toneColor(tone) }}
+            title={say || chars.length ? `Hear ${markTone(syllable, tone)}` : 'Not used in this tone'}
+          >
+            {markTone(syllable, tone)}
+            <span className="block text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>
+              {say || chars.length ? `▶ ${say ?? chars[0].char}` : 'unused'}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Breakdown */}
+      <div className="grid grid-cols-2 gap-2 mb-4 text-sm">
+        <button
+          onClick={() => onSelect({ kind: 'initial', id: initial })}
+          className="text-left rounded-lg p-2"
+          style={{ background: 'var(--bg-inset)' }}
+        >
+          <div style={{ color: 'var(--text-tertiary)' }}>Initial</div>
+          <div className="font-semibold">{initial || '∅ none'}</div>
+          <div style={{ color: 'var(--text-secondary)' }}>{ini.sounds}</div>
+        </button>
+        <button
+          onClick={() => onSelect({ kind: 'final', id: final })}
+          className="text-left rounded-lg p-2"
+          style={{ background: 'var(--bg-inset)' }}
+        >
+          <div style={{ color: 'var(--text-tertiary)' }}>Final</div>
+          <div className="font-semibold">{final}</div>
+          <div style={{ color: 'var(--text-secondary)' }}>{fin.sounds}</div>
+        </button>
+      </div>
+
+      {/* Special cases */}
+      {notes.length > 0 && (
+        <div className="mb-4 space-y-2">
+          {notes.map((n) => (
+            <div
+              key={n.id}
+              className="rounded-lg p-3 text-sm"
+              style={{ background: 'var(--warning-subtle)', borderLeft: '3px solid var(--warning)' }}
+            >
+              <div className="font-semibold mb-0.5">{n.title}</div>
+              <div style={{ color: 'var(--text-secondary)' }}>{n.text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Examples */}
+      <h3 className="text-sm font-semibold mb-2">Examples</h3>
+      <div className="space-y-2 mb-4">
+        {byTone.map(({ tone, chars }) =>
+          chars.length === 0 ? null : (
+            <div key={tone} className="flex gap-2 items-start">
+              <span className="w-12 shrink-0 font-semibold pt-1" style={{ color: toneColor(tone) }}>
+                {markTone(syllable, tone)}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {chars.map((c) => (
+                  <button
+                    key={c.char}
+                    onClick={() => {
+                      setOpenChar(openChar?.char === c.char && openChar.reading === c.reading ? null : c);
+                      if (c.unambiguous) speakChinese(c.char);
+                    }}
+                    className="px-2 py-1 rounded text-left"
+                    style={{
+                      background:
+                        openChar?.char === c.char && openChar.reading === c.reading
+                          ? 'var(--accent-subtle)'
+                          : 'var(--bg-inset)',
+                    }}
+                    title={c.gloss}
+                  >
+                    <span className="text-lg">{c.char}</span>{' '}
+                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      {c.gloss}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ),
+        )}
+      </div>
+
+      {openChar && <CharWords char={openChar} />}
+
+      {yours.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold mb-2">In your words</h3>
+          <ul className="space-y-1 mb-4 text-sm">
+            {yours.map((m) => (
+              <li key={m.id}>
+                <button onClick={() => speakChinese(m.headword)} className="text-left">
+                  <span className="text-base">{m.headword}</span>{' '}
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {numericStringToDiacritic(m.pinyinNumeric)} · {m.englishShort}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CharWords({ char }: { char: ExampleChar }) {
+  const words = exampleWords(char.char, char.reading);
+  return (
+    <div className="rounded-lg p-3 mb-4 text-sm" style={{ background: 'var(--accent-subtle)' }}>
+      <div className="mb-1">
+        <span className="text-xl mr-2">{char.char}</span>
+        <span style={{ color: 'var(--text-secondary)' }}>{char.gloss}</span>
+      </div>
+      {!char.unambiguous && (
+        <p className="text-xs mb-2" style={{ color: 'var(--text-tertiary)' }}>
+          This character has more than one reading, so it isn't played alone.
+        </p>
+      )}
+      {words.length === 0 ? (
+        <p style={{ color: 'var(--text-tertiary)' }}>No common two-character words found.</p>
+      ) : (
+        <ul className="space-y-1">
+          {words.map((w) => (
+            <li key={w.word}>
+              <button onClick={() => speakChinese(w.word)} className="text-left">
+                ▶ <span className="text-base">{w.word}</span>{' '}
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  {numericStringToDiacritic(w.reading)} · {w.gloss}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

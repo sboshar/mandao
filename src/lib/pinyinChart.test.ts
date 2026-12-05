@@ -1,0 +1,158 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+import {
+  ALL_SYLLABLES,
+  FINALS,
+  INITIALS,
+  markTone,
+  parseSyllable,
+  specialNotes,
+  spell,
+} from './pinyinChart';
+import { allDictEntries, loadCedict } from './cedict';
+import { exampleChars, exampleWords, speakableChar } from './pinyinExamples';
+
+beforeAll(async () => {
+  const text = readFileSync(resolve(__dirname, '../../public/cedict.txt'), 'utf-8');
+  // @ts-expect-error -- test shim: cedict.ts fetches /cedict.txt
+  global.fetch = async () => ({ text: async () => text, ok: true });
+  await loadCedict();
+});
+
+describe('spell', () => {
+  it('writes y and w for the zero initial', () => {
+    expect(spell('', 'i')).toBe('yi');
+    expect(spell('', 'iou')).toBe('you');
+    expect(spell('', 'u')).toBe('wu');
+    expect(spell('', 'uei')).toBe('wei');
+    expect(spell('', 'ü')).toBe('yu');
+    expect(spell('', 'üan')).toBe('yuan');
+  });
+
+  it('drops the dots on ü after j, q, x but keeps them after n, l', () => {
+    expect(spell('j', 'ü')).toBe('ju');
+    expect(spell('q', 'üe')).toBe('que');
+    expect(spell('x', 'ün')).toBe('xun');
+    expect(spell('n', 'ü')).toBe('nü');
+    expect(spell('l', 'üe')).toBe('lüe');
+  });
+
+  it('shortens iou, uei, uen after a consonant', () => {
+    expect(spell('l', 'iou')).toBe('liu');
+    expect(spell('g', 'uei')).toBe('gui');
+    expect(spell('d', 'uen')).toBe('dun');
+  });
+
+  it('returns null for syllables Mandarin does not have', () => {
+    expect(spell('j', 'u')).toBeNull(); // ju is ü, never u
+    expect(spell('b', 'uo')).toBeNull(); // written bo
+    expect(spell('g', 'i')).toBeNull();
+  });
+
+  it('reaches every syllable in the list from exactly one cell', () => {
+    const cells = new Map<string, number>();
+    for (const i of INITIALS) {
+      for (const f of FINALS) {
+        const s = spell(i.id, f.id);
+        if (s) cells.set(s, (cells.get(s) ?? 0) + 1);
+      }
+    }
+    for (const s of ALL_SYLLABLES) expect(cells.get(s), s).toBe(1);
+    expect(cells.size).toBe(ALL_SYLLABLES.length);
+  });
+
+  it('round-trips through parseSyllable', () => {
+    expect(parseSyllable('jun')).toEqual({ initial: 'j', final: 'ün' });
+    expect(parseSyllable('yue')).toEqual({ initial: '', final: 'üe' });
+    expect(parseSyllable('dui')).toEqual({ initial: 'd', final: 'uei' });
+  });
+});
+
+describe('every chart syllable is real', () => {
+  it('appears in CC-CEDICT in some tone', () => {
+    const seen = new Set<string>();
+    for (const e of allDictEntries()) {
+      for (const syl of e.pinyin.toLowerCase().split(/\s+/)) seen.add(syl.replace(/[1-5]$/, ''));
+    }
+    const missing = ALL_SYLLABLES.filter((s) => !seen.has(s));
+    expect(missing).toEqual([]);
+  });
+});
+
+describe('markTone', () => {
+  it('marks a or e first', () => {
+    expect(markTone('hao', 3)).toBe('hǎo');
+    expect(markTone('xue', 2)).toBe('xué');
+    expect(markTone('lüe', 4)).toBe('lüè');
+  });
+  it('marks the o of ou', () => {
+    expect(markTone('gou', 4)).toBe('gòu');
+  });
+  it('marks the last vowel otherwise, so gui and liu', () => {
+    expect(markTone('gui', 4)).toBe('guì');
+    expect(markTone('liu', 4)).toBe('liù');
+    expect(markTone('nü', 3)).toBe('nǚ');
+  });
+  it('leaves the neutral tone unmarked', () => {
+    expect(markTone('ma', 5)).toBe('ma');
+  });
+});
+
+describe('specialNotes', () => {
+  const ids = (i: string, f: string) => specialNotes(i, f).map((n) => n.id);
+
+  it('explains that yu is ü', () => {
+    expect(ids('', 'ü')).toContain('yu-is-u');
+    expect(ids('', 'ü')).not.toContain('yw-spelling');
+  });
+  it('explains the silent w and y', () => {
+    expect(ids('', 'u')).toContain('yw-spelling');
+    expect(ids('', 'uo')).toContain('yw-spelling');
+    expect(specialNotes('', 'ing')[0].text).toContain('adds no sound');
+  });
+  it('explains that bo, po, mo, fo sound like "bwo"', () => {
+    expect(ids('p', 'o')).toContain('bo-is-buo');
+  });
+  it('explains the hidden vowels in iu, ui, un', () => {
+    expect(ids('l', 'iou')).toContain('iu-is-iou');
+    expect(ids('g', 'uei')).toContain('ui-is-uei');
+    expect(ids('d', 'uen')).toContain('un-is-uen');
+    expect(ids('j', 'ün')).toContain('un-is-ün');
+  });
+  it('explains the buzzing i after z c s and zh ch sh r', () => {
+    expect(ids('s', 'i')).toContain('zi-buzz');
+    expect(ids('sh', 'i')).toContain('zhi-buzz');
+    expect(ids('x', 'i')).not.toContain('zi-buzz');
+  });
+  it('explains u after j q x and nü vs nu', () => {
+    expect(ids('q', 'ü')).toContain('u-after-jqx');
+    expect(ids('n', 'ü')).toContain('nu-vs-nü');
+  });
+  it('has nothing to say about syllables that do not exist', () => {
+    expect(specialNotes('g', 'i')).toEqual([]);
+  });
+});
+
+describe('examples from CC-CEDICT', () => {
+  it('ranks common characters first', () => {
+    const ma1 = exampleChars('ma', 1).map((c) => c.char);
+    expect(ma1[0]).toBe('妈');
+    const shu1 = exampleChars('shu', 1).map((c) => c.char);
+    expect(shu1).toContain('书');
+  });
+  it('picks a character with a single reading to speak', () => {
+    const c = speakableChar('ma', 3);
+    expect(c).not.toBeNull();
+    expect(exampleChars('ma', 3, 30).find((x) => x.char === c)?.unambiguous).toBe(true);
+  });
+  it('finds words using the character in that reading', () => {
+    const words = exampleWords('书', 'shu1');
+    expect(words.length).toBeGreaterThan(0);
+    for (const w of words) expect(w.word).toContain('书');
+  });
+  it('handles ü syllables', () => {
+    expect(exampleChars('nü', 3).map((c) => c.char)).toContain('女');
+    expect(exampleChars('lü', 4).length).toBeGreaterThan(0);
+  });
+});
