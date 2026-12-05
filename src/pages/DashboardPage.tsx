@@ -161,6 +161,7 @@ export function DashboardPage() {
             },
             highlight: tutorialStep === 2,
           },
+          { label: 'Write', path: '/write', onClick: () => navigate('/write') },
           { label: 'Graph', path: '/graph', onClick: () => navigate('/graph') },
           { label: 'Stats', path: '/stats', onClick: () => navigate('/stats') },
         ].map((btn) => (
