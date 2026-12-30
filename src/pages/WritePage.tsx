@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { WritingPad, type PadMode, type PadResult } from '../components/writing/WritingPad';
-import { CharacterBreakdown } from '../components/writing/CharacterBreakdown';
+import { CharacterBreakdown, type SubCharacterCue } from '../components/writing/CharacterBreakdown';
 import { MeaningCard } from '../components/MeaningCard';
 import { loadPracticeItems } from '../services/writingDeck';
 import {
@@ -100,7 +100,7 @@ export function WritePage() {
       <>
       <PracticeSession
         key={`${run}:${activeQueue.map((q) => q.text).join('|')}`}
-        baseQueue={activeQueue}
+        queue={activeQueue}
         mode={mode}
         setMode={setMode}
         hints={hints}
@@ -296,8 +296,8 @@ interface CharResult extends PadResult {
   item: string;
 }
 
-function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, onAgain }: {
-  baseQueue: PracticeItem[];
+function PracticeSession({ queue, mode, setMode, hints, setHints, onExit, onAgain }: {
+  queue: PracticeItem[];
   mode: PadMode;
   setMode: (m: PadMode) => void;
   hints: boolean;
@@ -311,15 +311,16 @@ function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, on
   const [results, setResults] = useState<CharResult[]>([]);
   const [finished, setFinished] = useState(false);
 
-  // Sub-characters the user asked to write, slotted in after the current item.
-  const [extras, setExtras] = useState<{ at: number; item: PracticeItem }[]>([]);
-  const queue = useMemo(() => {
-    const q = [...baseQueue];
-    for (const e of extras) q.splice(e.at, 0, e.item);
-    return q;
-  }, [baseQueue, extras]);
-  const practiseNext = (ch: string) =>
-    setExtras((prev) => [...prev, { at: itemIdx + 1, item: adHocItem(ch) }]);
+  // Sub-characters being drawn on the way: tapping 扌 in 我 puts 扌 on the pad,
+  // tapping a part of that goes one deeper, and Back returns. They are asides,
+  // so they stay out of the results.
+  const [detour, setDetour] = useState<(SubCharacterCue & { done: boolean })[]>([]);
+  const aside = detour.at(-1);
+  const openPart = (part: SubCharacterCue) => {
+    setDetour((d) => [...d, { ...part, done: false }]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const closePart = useCallback(() => setDetour((d) => d.slice(0, -1)), []);
 
   const item = queue[itemIdx];
   const chars = useMemo(() => hanziOf(item?.text ?? ''), [item]);
@@ -329,6 +330,10 @@ function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, on
   const cuePinyin = useMemo(() => item?.pinyin ?? (item ? toPinyin(item.text) : ''), [item]);
   const lastCharOfItem = charIdx >= chars.length - 1;
   const lastItem = itemIdx >= queue.length - 1;
+  // What is on the pad right now, and whether it has been written.
+  const shownChar = aside?.text ?? char;
+  const shownDone = aside ? aside.done : doneCurrent;
+  const backTo = detour.length > 1 ? detour[detour.length - 2].text : char;
 
   const onComplete = useCallback((r: PadResult) => {
     setDoneCurrent(true);
@@ -348,11 +353,13 @@ function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, on
       // A focused button (Next, or a sub-character) handles its own Enter.
       if (e.target instanceof HTMLButtonElement && e.key === 'Enter') return;
       if (useNavigationStore.getState().isOpen) return;
-      if (doneCurrent && (e.key === 'Enter' || e.key === 'ArrowRight')) next();
+      if (!shownDone || (e.key !== 'Enter' && e.key !== 'ArrowRight')) return;
+      if (aside) closePart();
+      else next();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doneCurrent, next]);
+  }, [shownDone, aside, closePart, next]);
 
   if (finished || !item) {
     const perfect = results.filter((r) => r.mistakes === 0).length;
@@ -425,8 +432,21 @@ function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, on
         </div>
       </div>
 
+      {aside && (
+        <div className="text-center mb-3">
+          <div
+            className="text-3xl"
+            style={{ color: 'var(--accent)', visibility: mode === 'memory' && !aside.done ? 'hidden' : 'visible' }}
+          >
+            {aside.text}
+          </div>
+          {aside.pinyin && <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>{aside.pinyin}</div>}
+          {aside.gloss && <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>{aside.gloss}</div>}
+        </div>
+      )}
+
       {/* The word, with the character being written highlighted */}
-      <div className="text-center mb-3">
+      <div className="text-center mb-3" hidden={!!aside}>
         <div className={chars.length > 6 ? 'text-2xl tracking-wide' : 'text-3xl tracking-wide'}>
           {chars.map((c, i) => (
             <span
@@ -448,16 +468,34 @@ function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, on
 
       <div className="flex flex-col md:flex-row md:items-start gap-5 md:gap-8">
         <div className="md:w-[340px] shrink-0">
-          <WritingPad key={`${itemIdx}-${charIdx}`} char={char} mode={mode} hints={hints} onComplete={onComplete} />
+          {aside && (
+            <button onClick={closePart} className="text-sm py-2" style={{ color: 'var(--accent)' }}>
+              &larr; Back to {mode === 'memory' && detour.length === 1 && !doneCurrent ? 'the character' : backTo}
+            </button>
+          )}
+          {/* Pads underneath stay mounted, so going back finds the strokes drawn so far. */}
+          <div hidden={!!aside}>
+            <WritingPad key={`${itemIdx}-${charIdx}`} char={char} mode={mode} hints={hints} onComplete={onComplete} />
+          </div>
+          {detour.map((d, i) => (
+            <div key={`${i}-${d.text}`} hidden={i < detour.length - 1}>
+              <WritingPad
+                char={d.text}
+                mode={mode}
+                hints={hints}
+                onComplete={() => setDetour((all) => all.map((x, j) => (j === i ? { ...x, done: true } : x)))}
+              />
+            </div>
+          ))}
           <div className="mt-3 h-11">
-            {doneCurrent && (
+            {shownDone && (
               <button
-                onClick={next}
+                onClick={aside ? closePart : next}
                 className="w-full py-2.5 rounded-lg text-sm font-medium"
                 style={{ background: 'var(--accent)', color: '#fff' }}
                 autoFocus
               >
-                {nextLabel}
+                {aside ? `← Back to ${backTo}` : nextLabel}
               </button>
             )}
           </div>
@@ -466,10 +504,10 @@ function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, on
           <h3 className="text-xs font-medium uppercase tracking-wider mb-2" style={{ color: 'var(--text-tertiary)' }}>
             What it's made of
           </h3>
-          {mode === 'memory' && !doneCurrent ? (
+          {mode === 'memory' && !shownDone ? (
             <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Shown once you've written it.</p>
           ) : (
-            <CharacterBreakdown key={`${itemIdx}-${charIdx}`} char={char} onPractise={practiseNext} />
+            <CharacterBreakdown key={`${itemIdx}-${charIdx}`} char={shownChar} onOpen={openPart} />
           )}
         </div>
       </div>

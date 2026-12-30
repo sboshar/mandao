@@ -57,7 +57,12 @@ export function WritingPad({ char, mode, hints, onComplete, maxSize = 320 }: Pro
     const el = wrapRef.current;
     if (!el) return;
     // ResizeObserver also reports the initial size on observe().
-    const measure = () => setSize(Math.max(160, Math.min(maxSize, Math.floor(el.clientWidth))));
+    // A zero width means the pad is hidden while a sub-character is drawn;
+    // resizing then would rebuild the writer and lose the strokes so far.
+    const measure = () => {
+      if (el.clientWidth === 0) return;
+      setSize(Math.max(160, Math.min(maxSize, Math.floor(el.clientWidth))));
+    };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();

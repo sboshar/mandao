@@ -34,6 +34,13 @@ interface Loaded {
   saved: Meaning | null;
 }
 
+/** A pressed sub-character, with what to show above the pad while drawing it. */
+export interface SubCharacterCue {
+  text: string;
+  pinyin?: string;
+  gloss?: string;
+}
+
 /** One pressable sub-character. A nested part (爫冖 in 爱) gives several. */
 interface PartRow {
   /** Index of the top-level component, which decides the colour. */
@@ -51,47 +58,12 @@ interface PartRow {
  * which the sound part, the radical, and the origin hint. The glyph draws
  * each component's strokes in that component's colour.
  *
- * Pressing a component shows that component's own breakdown in place, so
- * looking something up never interrupts the character being drawn. Mount with
- * `key={char}` so a new character starts from the top again.
+ * Pressing a component hands it to `onOpen`, which puts it on the pad.
  */
-export function CharacterBreakdown({ char, onPractise }: {
+export function CharacterBreakdown({ char: wanted, onOpen }: {
   char: string;
-  /** Queue a sub-character to be written after the current item. */
-  onPractise?: (char: string) => void;
+  onOpen: (part: SubCharacterCue) => void;
 }) {
-  const [path, setPath] = useState<string[]>([]);
-  const [queued, setQueued] = useState<string[]>([]);
-  const shown = path.at(-1) ?? char;
-  const parent = path.length > 1 ? path[path.length - 2] : char;
-
-  return (
-    <div className="space-y-3">
-      {path.length > 0 && (
-        <button
-          onClick={() => setPath((p) => p.slice(0, -1))}
-          className="text-sm py-1.5"
-          style={{ color: 'var(--accent)' }}
-        >
-          &larr; Back to {parent}
-        </button>
-      )}
-      <BreakdownView char={shown} onOpen={(c) => setPath((p) => [...p, c])} />
-      {path.length > 0 && onPractise && (
-        <button
-          onClick={() => { onPractise(shown); setQueued((q) => [...q, shown]); }}
-          disabled={queued.includes(shown)}
-          className="px-3 py-2 min-h-[40px] rounded-lg text-sm font-medium disabled:opacity-60"
-          style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
-        >
-          {queued.includes(shown) ? `${shown} is up next` : `✍ Write ${shown} next`}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function BreakdownView({ char: wanted, onOpen }: { char: string; onOpen: (char: string) => void }) {
   const openCard = useNavigationStore((s) => s.open);
   const [loaded, setData] = useState<Loaded | null>(null);
   const [errorFor, setErrorFor] = useState<string | null>(null);
@@ -216,9 +188,9 @@ function BreakdownView({ char: wanted, onOpen }: { char: string; onOpen: (char: 
                   <div className={row}>{body}</div>
                 ) : (
                   <button
-                    onClick={() => onOpen(r.text)}
+                    onClick={() => onOpen({ text: r.text, pinyin: r.pinyin, gloss: r.gloss })}
                     className={`${row} transition-colors surface-hover`}
-                    title={`See what ${r.text} is made of`}
+                    title={`Draw ${r.text}`}
                   >
                     {body}
                   </button>
