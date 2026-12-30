@@ -207,6 +207,14 @@ describe('examples from CC-CEDICT', () => {
     expect(bo1.find((c) => c.char === '波')?.gloss).toBe('wave');
     expect(exampleChars('shu', 4)[0]).toMatchObject({ char: '树', level: 1 });
   });
+  it('finds words for syllables that only exist in the neutral tone', () => {
+    expect(syllableWords('me', 5).map((w) => w.word)).toContain('什么');
+    expect(syllableWords('me', 1)).toEqual([]);
+  });
+  it('has example words for every syllable in the chart', () => {
+    const none = ALL_SYLLABLES.filter((s) => ([1, 2, 3, 4, 5] as const).every((t) => !syllableWords(s, t, 1).length));
+    expect(none).toEqual([]);
+  }, 60_000);
   it('files words under their everyday reading', () => {
     const has = (syl: string, t: 1 | 2 | 3 | 4, w: string) => syllableWords(syl, t, 50).some((x) => x.word === w);
     expect(has('zhui', 1, '追')).toBe(true);

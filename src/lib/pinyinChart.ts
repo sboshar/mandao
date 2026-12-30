@@ -82,32 +82,30 @@ export interface InitialInfo extends PartInfo {
   place: Place;
   /** An English word with the matching letters in brackets, e.g. "s[p]in". */
   hint: string;
-  /** Said with a strong puff of air, the only thing separating p from b. */
-  puff?: boolean;
 }
 
 /** '' is the zero initial: syllables that begin with a vowel. */
 export const INITIALS: InitialInfo[] = [
-  { id: 'b', place: 'lips', hint: 's[p]in', say: 'b', sounds: 'p in "spin"', how: 'Not a voiced English b. Unaspirated: no puff of air. Hold a hand in front of your mouth: b should barely move it, p should.' },
-  { id: 'p', place: 'lips', hint: '[p]in', say: 'p', puff: true, sounds: 'p in "pin"', how: 'Aspirated, with a strong puff of air. The puff, not voicing, is what separates p from b.' },
+  { id: 'b', place: 'lips', hint: 's[p]in', say: 'b', sounds: 'p in "spin"', how: 'Not a voiced English b. Unaspirated: no burst of air. Hold a hand in front of your mouth: b should barely move it, p should.' },
+  { id: 'p', place: 'lips', hint: '[p]in', say: 'p', sounds: 'p in "pin"', how: 'Aspirated, with a strong burst of air. The burst of air, not voicing, is what separates p from b.' },
   { id: 'm', place: 'lips', hint: '[m]e', say: 'm', sounds: 'm in "me"', how: 'As in English.' },
   { id: 'f', place: 'lips', hint: '[f]ar', say: 'f', sounds: 'f in "far"', how: 'As in English.' },
-  { id: 'd', place: 'tip', hint: 's[t]op', say: 'd', sounds: 't in "stop"', how: 'Unaspirated, no puff of air. Not a voiced English d.' },
-  { id: 't', place: 'tip', hint: '[t]op', say: 't', puff: true, sounds: 't in "top"', how: 'Aspirated, with a strong puff of air.' },
+  { id: 'd', place: 'tip', hint: 's[t]op', say: 'd', sounds: 't in "stop"', how: 'Unaspirated, no burst of air. Not a voiced English d.' },
+  { id: 't', place: 'tip', hint: '[t]op', say: 't', sounds: 't in "top"', how: 'Aspirated, with a strong burst of air.' },
   { id: 'n', place: 'tip', hint: '[n]o', say: 'n', sounds: 'n in "no"', how: 'As in English.' },
   { id: 'l', place: 'tip', hint: '[l]eaf', say: 'l', sounds: 'l in "leaf"', how: 'A clear l at the start of the syllable. Mandarin has no "dark" l, because l never ends a syllable.' },
-  { id: 'g', place: 'back', hint: 's[k]in', say: 'g', sounds: 'k in "skin"', how: 'Unaspirated, no puff of air. Not a voiced English g.' },
-  { id: 'k', place: 'back', hint: '[k]in', say: 'k', puff: true, sounds: 'k in "kin"', how: 'Aspirated, with a strong puff of air.' },
+  { id: 'g', place: 'back', hint: 's[k]in', say: 'g', sounds: 'k in "skin"', how: 'Unaspirated, no burst of air. Not a voiced English g.' },
+  { id: 'k', place: 'back', hint: '[k]in', say: 'k', sounds: 'k in "kin"', how: 'Aspirated, with a strong burst of air.' },
   { id: 'h', place: 'back', hint: 'lo[ch]', say: 'h', sounds: 'h, but rougher', how: 'Made further back than English h, with some friction, between h and the ch in Scottish "loch". Do not overdo the scrape.' },
   { id: 'j', place: 'down', hint: '[j]eep', say: 'j', sounds: 'j in "jeep", tongue down', how: 'Tongue tip rests behind the lower front teeth while the middle of the tongue presses the roof of the mouth. Unaspirated. Only ever followed by i or ü.' },
-  { id: 'q', place: 'down', hint: '[ch]eap', say: 'ch', puff: true, sounds: 'ch in "cheap", tongue down', how: 'Not "kw". Same tongue position as j, but aspirated with a strong puff of air. Only ever followed by i or ü.' },
+  { id: 'q', place: 'down', hint: '[ch]eap', say: 'ch', sounds: 'ch in "cheap", tongue down', how: 'Not "kw". Same tongue position as j, but aspirated with a strong burst of air. Only ever followed by i or ü.' },
   { id: 'x', place: 'down', hint: '[sh]eep', say: 'sh', sounds: 'between s and sh', how: 'Not "ks". Tongue tip behind the lower front teeth, lips spread, as in a whispered "she" said with a smile. Only ever followed by i or ü.' },
   { id: 'zh', place: 'curled', hint: '[j]udge', say: 'j', sounds: 'j in "judge", tongue curled', how: 'Curl the tongue tip up toward the ridge behind the top teeth (retroflex). Unaspirated.' },
-  { id: 'ch', place: 'curled', hint: '[ch]urch', say: 'ch', puff: true, sounds: 'ch in "church", tongue curled', how: 'Same curled tongue as zh, aspirated with a strong puff of air.' },
+  { id: 'ch', place: 'curled', hint: '[ch]urch', say: 'ch', sounds: 'ch in "church", tongue curled', how: 'Same curled tongue as zh, aspirated with a strong burst of air.' },
   { id: 'sh', place: 'curled', hint: '[sh]irt', say: 'sh', sounds: 'sh in "shirt", tongue curled', how: 'Same curled tongue as zh and ch.' },
   { id: 'r', place: 'curled', hint: 'plea[s]ure', say: 'r', sounds: 's in "pleasure", tongue curled', how: 'Not the English r. Tongue curled as for sh, but voiced: halfway between the English r and the s in "pleasure".' },
   { id: 'z', place: 'teeth', hint: 'ki[ds]', say: 'dz', sounds: 'ds in "kids"', how: 'Not an English z. Tongue tip at the back of the top teeth, unaspirated.' },
-  { id: 'c', place: 'teeth', hint: 'ca[ts]', say: 'ts', puff: true, sounds: 'ts in "cats"', how: 'Not "k" or "s". Like the ts in "cats", aspirated with a strong puff of air.' },
+  { id: 'c', place: 'teeth', hint: 'ca[ts]', say: 'ts', sounds: 'ts in "cats"', how: 'Not "k" or "s". Like the ts in "cats", aspirated with a strong burst of air.' },
   { id: 's', place: 'teeth', hint: '[s]un', say: 's', sounds: 's in "sun"', how: 'As in English.' },
   { id: '', place: 'none', hint: '', say: '', sounds: 'no consonant', how: 'The syllable starts with its vowel. When that vowel is i, u or ü, the spelling adds y or w in front, which are not pronounced as separate sounds (see the note on that row).' },
 ];
@@ -467,7 +465,7 @@ export function specialNotes(initial: string, final: string): SpecialNote[] {
           ? 'q sounds like the ch in "cheap", with the tongue tip down. Never "kw".'
           : initial === 'x'
             ? 'x sounds between s and sh, tongue tip down and lips spread. Never "ks" or "z".'
-            : 'c sounds like the ts in "cats", with a puff of air. Never "k" or "s".',
+            : 'c sounds like the ts in "cats", with a burst of air. Never "k" or "s".',
     });
   }
 
