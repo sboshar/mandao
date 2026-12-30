@@ -6,6 +6,7 @@ import {
   ERHUA,
   FINALS,
   INITIALS,
+  erhuaRule,
   finalSpellings,
   hasSpellingTrap,
   markTone,
@@ -260,10 +261,20 @@ describe('northern versions', () => {
     expect(northernSound('t', 'ing')).toBe('t + ee-uhng');
     expect(northernSound('t', 'in')).toBeNull();
   });
-  it('writes every érhuà word with 儿 and a final r', () => {
-    for (const w of ERHUA.flatMap((g) => g.words)) {
+  it('files every érhuà word under a real syllable that has a rule', () => {
+    for (const w of ERHUA) {
       expect(w.word.endsWith('儿')).toBe(true);
       expect(w.pinyin.endsWith('r') && w.said.endsWith('r')).toBe(true);
+      const plain = w.pinyin.split(' ').at(-1)!.slice(0, -1);
+      expect([1, 2, 3, 4, 5].map((t) => markTone(w.syllable, t as 1 | 2 | 3 | 4 | 5))).toContain(plain);
+      expect(ALL_SYLLABLES).toContain(w.syllable);
     }
+  });
+  it('says what the r does to each final', () => {
+    expect(erhuaRule('uan')).toContain('n drops');
+    expect(erhuaRule('ong')).toContain('ng drops');
+    expect(erhuaRule('-i')).toContain('buzzing');
+    expect(erhuaRule('er')).toBeNull();
+    expect(erhuaRule('ua')).toContain('simply added');
   });
 });

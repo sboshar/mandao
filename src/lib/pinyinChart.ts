@@ -526,42 +526,68 @@ export function northernSound(initial: string, final: string): string | null {
 
 export interface ErhuaWord {
   word: string;
+  /** The syllable the r lands on. */
+  syllable: string;
   /** As pinyin writes it: the plain syllable plus r. */
   pinyin: string;
-  /** Roughly what is said once the r has swallowed the ending. */
+  /** Roughly what is said once the r has changed the ending. */
   said: string;
   gloss: string;
 }
 
 /**
- * Érhuà: the r that northern speech adds to some words, grouped by what it does
- * to the ending. Only words that text-to-speech says with the r merged in are
- * here; it reads others (小孩儿, 电影儿) with a separate "er" syllable.
+ * Common words with érhuà, the r that northern speech adds to some words. Only
+ * ones that text-to-speech says with the r merged in are here; it reads others
+ * (小孩儿, 电影儿) with a separate "er" syllable.
  */
-export const ERHUA: { rule: string; words: ErhuaWord[] }[] = [
-  {
-    rule: 'After a, e, o or u, just add the r',
-    words: [
-      { word: '哪儿', pinyin: 'nǎr', said: 'nǎr', gloss: 'where' },
-      { word: '那儿', pinyin: 'nàr', said: 'nàr', gloss: 'there' },
-      { word: '这儿', pinyin: 'zhèr', said: 'zhèr', gloss: 'here' },
-      { word: '花儿', pinyin: 'huār', said: 'huār', gloss: 'flower' },
-    ],
-  },
-  {
-    rule: 'A final n or i drops out before the r',
-    words: [
-      { word: '玩儿', pinyin: 'wánr', said: 'wár', gloss: 'to play, have fun' },
-      { word: '好玩儿', pinyin: 'hǎo wánr', said: 'hǎo wár', gloss: 'fun' },
-      { word: '一点儿', pinyin: 'yì diǎnr', said: 'yì diǎr', gloss: 'a little' },
-      { word: '一块儿', pinyin: 'yí kuàir', said: 'yí kuàr', gloss: 'together' },
-      { word: '一会儿', pinyin: 'yí huìr', said: 'yí huèr', gloss: 'a little while' },
-      { word: '味儿', pinyin: 'wèir', said: 'wèr', gloss: 'smell, taste' },
-      { word: '没事儿', pinyin: 'méi shìr', said: 'méi shèr', gloss: "it's fine" },
-    ],
-  },
-  {
-    rule: 'A final ng drops out too, and the vowel goes through the nose',
-    words: [{ word: '有空儿', pinyin: 'yǒu kòngr', said: 'yǒu kòr', gloss: 'to have free time' }],
-  },
-];
+export const ERHUA: ErhuaWord[] = (
+  [
+    ['哪儿', 'na', 'nǎr', 'nǎr', 'where'],
+    ['那儿', 'na', 'nàr', 'nàr', 'there'],
+    ['这儿', 'zhe', 'zhèr', 'zhèr', 'here'],
+    ['花儿', 'hua', 'huār', 'huār', 'flower'],
+    ['画儿', 'hua', 'huàr', 'huàr', 'picture'],
+    ['歌儿', 'ge', 'gēr', 'gēr', 'song'],
+    ['活儿', 'huo', 'huór', 'huór', 'work, job'],
+    ['干活儿', 'huo', 'gàn huór', 'gàn huór', 'to work'],
+    ['大伙儿', 'huo', 'dà huǒr', 'dà huǒr', 'everyone'],
+    ['昨儿', 'zuo', 'zuór', 'zuór', 'yesterday'],
+    ['老头儿', 'tou', 'lǎo tóur', 'lǎo tóur', 'old man'],
+    ['球儿', 'qiu', 'qiúr', 'qiúr', 'ball'],
+    ['鸟儿', 'niao', 'niǎor', 'niǎor', 'bird'],
+    ['没事儿', 'shi', 'méi shìr', 'méi shèr', "it's fine"],
+    ['字儿', 'zi', 'zìr', 'zèr', 'written character'],
+    ['词儿', 'ci', 'cír', 'cér', 'word'],
+    ['一块儿', 'kuai', 'yí kuàir', 'yí kuàr', 'together'],
+    ['一会儿', 'hui', 'yí huìr', 'yí huèr', 'a little while'],
+    ['味儿', 'wei', 'wèir', 'wèr', 'smell, taste'],
+    ['玩儿', 'wan', 'wánr', 'wár', 'to play, have fun'],
+    ['好玩儿', 'wan', 'hǎo wánr', 'hǎo wár', 'fun'],
+    ['一点儿', 'dian', 'yì diǎnr', 'yì diǎr', 'a little'],
+    ['有点儿', 'dian', 'yǒu diǎnr', 'yǒu diǎr', 'a bit, somewhat'],
+    ['快点儿', 'dian', 'kuài diǎnr', 'kuài diǎr', 'hurry up'],
+    ['馅儿', 'xian', 'xiànr', 'xiàr', 'filling'],
+    ['心眼儿', 'yan', 'xīn yǎnr', 'xīn yǎr', 'heart, intention'],
+    ['圈儿', 'quan', 'quānr', 'quār', 'circle'],
+    ['门儿', 'men', 'ménr', 'mér', 'door'],
+    ['哥们儿', 'men', 'gē menr', 'gē mer', 'buddy'],
+    ['份儿', 'fen', 'fènr', 'fèr', 'share, portion'],
+    ['冰棍儿', 'gun', 'bīng gùnr', 'bīng guèr', 'ice lolly'],
+    ['今儿', 'jin', 'jīnr', 'jiēr', 'today'],
+    ['有空儿', 'kong', 'yǒu kòngr', 'yǒu kòr', 'to have free time'],
+    ['胡同儿', 'tong', 'hú tòngr', 'hú tòr', 'alley'],
+    ['板凳儿', 'deng', 'bǎn dèngr', 'bǎn dèr', 'bench'],
+  ] as const
+).map(([word, syllable, pinyin, said, gloss]) => ({ word, syllable, pinyin, said, gloss }));
+
+/** What the northern r does to a final, or null for er, which already has it. */
+export function erhuaRule(final: string): string | null {
+  if (final === 'er') return null;
+  if (final.endsWith('ng')) return 'The ng drops out before the r, and the vowel goes through the nose.';
+  if (final === 'in' || final === 'ün') return 'The n drops out and "er" takes its place.';
+  if (final.endsWith('n')) return 'The n drops out before the r.';
+  if (final === '-i') return 'The buzzing i turns into "er".';
+  if (final === 'i' || final === 'ü') return 'It gains an "er" on the end, still in one beat.';
+  if (final.endsWith('i')) return 'The final i drops out before the r.';
+  return 'The r is simply added on the end.';
+}

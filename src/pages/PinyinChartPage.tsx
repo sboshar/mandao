@@ -8,6 +8,7 @@ import {
   PLACE_LABEL,
   TONES,
   TONE_MARK_RULE,
+  erhuaRule,
   finalSpellings,
   hasSpellingTrap,
   markTone,
@@ -16,6 +17,7 @@ import {
   soundParts,
   specialNotes,
   spell,
+  type ErhuaWord,
   type Place,
   type SoundPart,
   type ToneNumber,
@@ -112,6 +114,7 @@ export function PinyinChartPage() {
   const [meanings, setMeanings] = useState<Meaning[]>([]);
   const [view, setView] = useState<View>('spelling');
   const [hints, setHints] = useState(false);
+  const [phoneInitial, setPhoneInitial] = useState('b');
 
   useEffect(() => {
     repo.getAllMeanings().then(setMeanings).catch(() => setMeanings([]));
@@ -121,13 +124,13 @@ export function PinyinChartPage() {
     if (!selection) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelection(null);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // The page behind the sheet stays put while the sheet scrolls.
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
   }, [selection]);
-
-  const chooseTone = (t: ToneNumber | 5) => {
-    setTone(t);
-    setSelection({ kind: 'tone', tone: t });
-  };
 
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 pb-24">
@@ -143,74 +146,71 @@ export function PinyinChartPage() {
         <div className="w-16" />
       </div>
 
-      <p className="text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>
-        Tap a tone to hear how it moves, a column or row heading for how that sound is made, or a
-        syllable for how it is really said and common words that use it.
+      <p className="text-sm mb-5 text-center" style={{ color: 'var(--text-secondary)' }}>
+        Tap any sound to hear it and see how it is made.
       </p>
 
-      {/* Tones */}
-      <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Tones">
-        {TONES.map((t) => (
+      {/* Tone, then what the syllables show */}
+      <div className="flex flex-col sm:flex-row sm:items-start gap-3 mb-5">
+        <div className="sm:w-80">
+          <Segments
+            label="Tone"
+            options={TONES.map((t) => ({ id: t.tone, text: markTone('ma', t.tone), color: toneColor(t.tone) }))}
+            value={tone}
+            onChange={setTone}
+          />
           <button
-            key={t.tone}
-            onClick={() => chooseTone(t.tone)}
-            aria-pressed={tone === t.tone}
-            className="px-3 py-2 min-h-[44px] rounded-lg text-sm font-medium transition-colors"
+            onClick={() => setSelection({ kind: 'tone', tone })}
+            className="w-full flex justify-between items-center px-1 min-h-[40px] text-sm"
+          >
+            <span>{TONES.find((t) => t.tone === tone)!.name}</span>
+            <span style={{ color: 'var(--text-secondary)' }}>How to say it ›</span>
+          </button>
+        </div>
+        <div className="flex gap-2 sm:ml-auto">
+          <div className="flex-1 sm:w-52">
+            <Segments
+              label="Show"
+              options={[
+                { id: 'spelling', text: 'Spelling' },
+                { id: 'sound', text: 'Sound' },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+          </div>
+          <button
+            onClick={() => setHints((h) => !h)}
+            aria-pressed={hints}
+            className="px-4 min-h-[44px] rounded-lg text-sm font-medium"
             style={{
-              background: tone === t.tone ? toneColor(t.tone) : 'var(--bg-inset)',
-              color: tone === t.tone ? 'var(--text-inverted)' : toneColor(t.tone),
+              background: hints ? 'var(--accent)' : 'var(--bg-inset)',
+              color: hints ? 'var(--text-inverted)' : 'var(--text-secondary)',
             }}
           >
-            {markTone('ma', t.tone)} · {t.name}
+            English hints
           </button>
-        ))}
-      </div>
-
-      {/* Spelling or sound */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
-        <div className="flex rounded-lg p-1" role="group" aria-label="Show" style={{ background: 'var(--bg-inset)' }}>
-          {(['spelling', 'sound'] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              aria-pressed={view === v}
-              className="px-4 min-h-[36px] rounded-md text-sm font-medium"
-              style={{
-                background: view === v ? 'var(--bg-surface)' : 'transparent',
-                color: view === v ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              {v === 'spelling' ? 'Spelling' : 'Sound'}
-            </button>
-          ))}
         </div>
-        <button
-          onClick={() => setHints((h) => !h)}
-          aria-pressed={hints}
-          className="px-4 min-h-[44px] rounded-lg text-sm font-medium"
-          style={{
-            background: hints ? 'var(--accent-subtle)' : 'var(--bg-inset)',
-            color: hints ? 'var(--text-primary)' : 'var(--text-secondary)',
-          }}
-        >
-          {hints ? 'Hide English hints' : 'Show English hints'}
-        </button>
-        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-          {view === 'spelling' ? (
-            'Dotted underline: not said the way it is spelled.'
-          ) : (
-            <>
-              <Sound parts={[{ text: 'y', kind: 'silent' }]} /> written but silent &nbsp;·&nbsp;{' '}
-              <Sound parts={[{ text: 'e', kind: 'real' }]} /> what you really say
-            </>
-          )}
-          &nbsp;·&nbsp; <NorthStar /> also has a northern version
-        </p>
       </div>
+      {view === 'sound' && (
+        <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
+          <Sound parts={[{ text: 'y', kind: 'silent' }]} /> written but silent &nbsp;·&nbsp;{' '}
+          <Sound parts={[{ text: 'e', kind: 'real' }]} /> what you really say
+        </p>
+      )}
 
-      {/* Chart */}
+      <PhoneChart
+        initial={phoneInitial}
+        onInitial={setPhoneInitial}
+        view={view}
+        hints={hints}
+        tone={tone}
+        onSelect={setSelection}
+      />
+
+      {/* The full grid, where there is room for its 23 columns */}
       <div
-        className="overflow-auto rounded-lg border max-h-[70vh]"
+        className="hidden sm:block overflow-auto rounded-xl border max-h-[75vh]"
         style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
       >
         <table className="border-separate border-spacing-0 text-sm">
@@ -221,7 +221,12 @@ export function PinyinChartPage() {
                 rowSpan={hints ? 3 : 2}
                 scope="col"
                 className="sticky top-0 left-0 z-30 px-2 pb-2 text-xs font-semibold text-left align-bottom whitespace-nowrap"
-                style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
+                style={{
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-secondary)',
+                  borderBottom: '1px solid var(--border-strong)',
+                  borderRight: '1px solid var(--border-strong)',
+                }}
               >
                 Finals ↓
               </th>
@@ -229,7 +234,7 @@ export function PinyinChartPage() {
                 colSpan={COLUMNS.length}
                 scope="colgroup"
                 className="sticky top-0 z-20 h-7 p-0 text-xs font-semibold text-left"
-                style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
+                style={{ background: 'var(--bg-surface)', color: 'var(--text-secondary)' }}
               >
                 {/* Sticks beside the finals column, so it stays put when scrolling sideways. */}
                 <span className="sticky left-24 inline-block px-4">Initials →</span>
@@ -244,7 +249,7 @@ export function PinyinChartPage() {
                     scope="colgroup"
                     className="sticky top-[27px] z-20 h-7 px-1 py-0 text-xs font-normal whitespace-nowrap"
                     style={{
-                      background: 'var(--bg-inset)',
+                      background: 'var(--bg-surface)',
                       color: 'var(--text-secondary)',
                       borderLeft: GROUP_BORDER,
                     }}
@@ -262,7 +267,8 @@ export function PinyinChartPage() {
                   className="sticky z-20 p-0 align-top"
                   style={{
                     top: hints ? 55 : 27,
-                    background: 'var(--bg-inset)',
+                    background: 'var(--bg-surface)',
+                    borderBottom: '1px solid var(--border-strong)',
                     borderLeft: hints && startsPlace(i.id) ? GROUP_BORDER : undefined,
                   }}
                 >
@@ -290,9 +296,9 @@ export function PinyinChartPage() {
                     colSpan={COLUMNS.length + 1}
                     scope="colgroup"
                     className="p-0 text-left font-normal"
-                    style={{ borderTop: '2px solid var(--border-strong)' }}
+                    style={{ background: 'var(--bg-inset)' }}
                   >
-                    <span className="sticky left-0 inline-block px-2 pt-3 pb-1.5 text-sm">
+                    <span className="sticky left-0 inline-block px-2 py-1.5 text-xs">
                       <b>{k.title}</b>{' '}
                       <span style={{ color: 'var(--text-secondary)' }}>· {k.text}</span>
                     </span>
@@ -306,8 +312,6 @@ export function PinyinChartPage() {
           </tbody>
         </table>
       </div>
-
-      <Erhua />
 
       {selection && (
         <DetailSheet
@@ -327,6 +331,141 @@ const GROUP_BORDER = '1px solid var(--border-strong)';
 function startsPlace(id: string): boolean {
   const i = COLUMNS.findIndex((c) => c.id === id);
   return i === 0 || COLUMNS[i - 1].place !== COLUMNS[i].place;
+}
+
+/** A chart syllable, as written or as really said. */
+function Syllable({ initial, final, view, tone }: { initial: string; final: string; view: View; tone: ToneNumber | 5 }) {
+  if (view === 'sound' && hasSpellingTrap(initial, final)) return <Sound parts={soundParts(initial, final)} />;
+  return <>{markTone(spell(initial, final)!, tone)}</>;
+}
+
+/** A row of equal buttons, one of them on. */
+function Segments<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: T; text: string; color?: string }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div className="flex rounded-lg p-1" role="group" aria-label={label} style={{ background: 'var(--bg-inset)' }}>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          onClick={() => onChange(o.id)}
+          aria-pressed={value === o.id}
+          className="flex-1 min-h-[36px] rounded-md text-sm font-medium transition-colors"
+          style={{
+            background: value === o.id ? 'var(--bg-surface)' : 'transparent',
+            boxShadow: value === o.id ? 'var(--shadow)' : undefined,
+            color: o.color ?? (value === o.id ? 'var(--text-primary)' : 'var(--text-secondary)'),
+          }}
+        >
+          {o.text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Initials in the usual teaching order, one mouth position after another; none last. */
+const PHONE_INITIALS = [...INITIALS.filter((i) => i.id !== ''), ...INITIALS.filter((i) => i.id === '')];
+
+/**
+ * The chart on a phone: pick an initial, see its syllables. The full grid needs
+ * 23 columns, which on a phone means scrolling both ways and losing the headings.
+ */
+function PhoneChart({
+  initial,
+  onInitial,
+  view,
+  hints,
+  tone,
+  onSelect,
+}: {
+  initial: string;
+  onInitial: (id: string) => void;
+  view: View;
+  hints: boolean;
+  tone: ToneNumber | 5;
+  onSelect: (s: Selection) => void;
+}) {
+  const ini = INITIALS.find((i) => i.id === initial)!;
+  return (
+    <div className="sm:hidden">
+      <h2 className="text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+        Initials
+      </h2>
+      <div className="grid grid-cols-8 gap-1">
+        {PHONE_INITIALS.map((i) => (
+          <button
+            key={i.id || 'zero'}
+            onClick={() => onInitial(i.id)}
+            aria-pressed={i.id === initial}
+            aria-label={i.id || 'No initial'}
+            className="min-h-[44px] rounded-lg font-medium"
+            style={
+              i.id === initial
+                ? { background: 'var(--accent)', color: 'var(--text-inverted)' }
+                : { background: 'var(--bg-surface)' }
+            }
+          >
+            {i.id || '∅'}
+          </button>
+        ))}
+      </div>
+
+      <button
+        onClick={() => onSelect({ kind: 'initial', id: initial })}
+        className="w-full flex justify-between items-baseline gap-3 mt-4 px-1 min-h-[40px] text-left"
+      >
+        <span>
+          <b className="text-lg">{initial || 'No initial'}</b>
+          {initial && (
+            <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              {' '}
+              &nbsp;{ini.sounds}
+            </span>
+          )}
+        </span>
+        <span className="text-sm shrink-0" style={{ color: 'var(--text-secondary)' }}>
+          How to say it ›
+        </span>
+      </button>
+
+      {FINAL_KINDS.map((k) => {
+        const finals = FINALS.filter((f) => f.kind === k.kind && spell(initial, f.id));
+        if (!finals.length) return null;
+        return (
+          <section key={k.kind} className="mt-3 rounded-xl p-3" style={{ background: 'var(--bg-surface)' }}>
+            <h3 className="text-xs px-1 mb-1" style={{ color: 'var(--text-secondary)' }}>
+              <b style={{ color: 'var(--text-primary)' }}>{k.title}</b> · {k.text}
+            </h3>
+            <div className="grid grid-cols-4">
+              {finals.map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => onSelect({ kind: 'syllable', initial, final: f.id })}
+                  className="min-h-[48px] rounded-lg active:bg-[var(--bg-inset)]"
+                >
+                  <Syllable initial={initial} final={f.id} view={view} tone={tone} />
+                  {hints && (
+                    <span className="block text-[11px] leading-tight" style={{ color: 'var(--text-secondary)' }}>
+                      {f.say}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 function FinalRow({
@@ -350,7 +489,7 @@ function FinalRow({
       <th
         className="sticky left-0 z-10 p-0 text-left"
         scope="row"
-        style={{ background: 'var(--bg-inset)', borderTop }}
+        style={{ background: 'var(--bg-surface)', borderTop, borderRight: '1px solid var(--border-strong)' }}
       >
         <button
           onClick={() => onSelect({ kind: 'final', id: f.id })}
@@ -366,7 +505,6 @@ function FinalRow({
       </th>
       {COLUMNS.map((i) => {
         const s = spell(i.id, f.id);
-        const trap = hasSpellingTrap(i.id, f.id);
         const isSel =
           selected?.kind === 'syllable' && selected.initial === i.id && selected.final === f.id;
         return (
@@ -378,22 +516,10 @@ function FinalRow({
             {s && (
               <button
                 onClick={() => onSelect({ kind: 'syllable', initial: i.id, final: f.id })}
-                className="relative w-full min-w-[3.25rem] px-1.5 py-1.5 rounded transition-colors"
-                style={{
-                  color: toneColor(tone),
-                  background: isSel ? 'var(--accent-subtle)' : undefined,
-                  outline: isSel ? '2px solid var(--accent)' : undefined,
-                  // Mark the cells with a spelling trap so they're findable at a glance.
-                  textDecoration: view === 'spelling' && trap ? 'underline dotted' : undefined,
-                  textUnderlineOffset: '3px',
-                }}
+                className="w-full min-w-[3.25rem] px-1.5 py-2 rounded-md transition-colors hover:bg-[var(--bg-surface-hover)]"
+                style={isSel ? { background: 'var(--accent)', color: 'var(--text-inverted)' } : undefined}
               >
-                {view === 'sound' && trap ? <Sound parts={soundParts(i.id, f.id)} /> : markTone(s, tone)}
-                {northernSound(i.id, f.id) && (
-                  <span className="absolute top-0 right-0.5">
-                    <NorthStar />
-                  </span>
-                )}
+                <Syllable initial={i.id} final={f.id} view={view} tone={tone} />
               </button>
             )}
           </td>
@@ -420,13 +546,13 @@ function DetailSheet({
       <div
         role="dialog"
         aria-modal="true"
-        className="fixed z-50 inset-x-0 bottom-0 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:top-4 sm:w-[28rem] max-h-[80vh] sm:max-h-none overflow-y-auto rounded-t-2xl sm:rounded-2xl p-5"
+        className="fixed z-50 inset-x-0 bottom-0 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:top-4 sm:w-[28rem] max-h-[85dvh] sm:max-h-none overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
         style={{ background: 'var(--bg-surface)', boxShadow: 'var(--shadow-lg)' }}
       >
         <button
           onClick={onClose}
           aria-label="Close"
-          className="float-right w-9 h-9 rounded-full text-lg"
+          className="sticky top-0 z-10 float-right w-11 h-11 rounded-full text-lg"
           style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
         >
           ×
@@ -530,49 +656,55 @@ function PartDetail({
         {part.how}
       </p>
       <h3 className="text-sm font-semibold mb-2">Syllables</h3>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="grid grid-cols-5 gap-1.5">
         {syllables
           .filter((x) => x.s)
           .map((x) => (
             <button
               key={x.s}
               onClick={() => onSelect({ kind: 'syllable', initial: x.initial, final: x.final })}
-              className="px-2 py-1 rounded text-sm"
+              className="min-h-[44px] rounded-lg text-sm"
               style={{ background: 'var(--bg-inset)' }}
             >
               {x.s}
             </button>
           ))}
       </div>
+      {kind === 'final' && (
+        <Northern
+          final={id}
+          ing={id === 'ing' ? 'ee-uhng' : null}
+          words={ERHUA.filter((w) => syllables.some((x) => x.s === w.syllable))}
+        />
+      )}
     </div>
   );
 }
 
-/** Marks a syllable that northern speakers often say another way. */
-function NorthStar() {
+/** How northern speakers say a sound: the uh in -ing, and the r added to some words. */
+function Northern({ final, ing, words }: { final: string; ing: string | null; words: ErhuaWord[] }) {
+  if (!ing && !words.length) return null;
   return (
-    <span className="text-[10px] leading-none" style={{ color: 'var(--accent)' }}>
-      <span aria-hidden="true">★</span>
-      <span className="sr-only"> northern version</span>
-    </span>
-  );
-}
-
-/** The northern r. It belongs to words, not syllables, so it sits below the chart. */
-function Erhua() {
-  return (
-    <section className="mt-10 max-w-2xl">
-      <h2 className="text-xl font-bold">
-        The northern r <span className="font-normal">(儿化 érhuà)</span>
-      </h2>
-      <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-        Northern speakers, above all in Beijing, curl an r onto the end of some words. The 儿 is not a syllable of its
-        own: 玩儿 is one beat. Elsewhere people mostly leave it off, saying 哪里 for 哪儿. Tap a word to hear it.
-      </p>
-      {ERHUA.map((g) => (
-        <Section key={g.rule} title={g.rule}>
+    <Section title="Northern pronunciation">
+      {ing && (
+        <p className="py-2 text-sm">
+          <b>{ing}</b>
+          <span className="block" style={{ color: 'var(--text-secondary)' }}>
+            Many northern speakers slip a quick "uh" in before the ng, still in one syllable. The plain version is the
+            standard one.
+          </span>
+        </p>
+      )}
+      {words.length > 0 && (
+        <>
+          <p className="py-2 text-sm">
+            <b>With an added r (儿)</b>
+            <span className="block" style={{ color: 'var(--text-secondary)' }}>
+              Common in Beijing, in certain words only. {erhuaRule(final)}
+            </span>
+          </p>
           <ul>
-            {g.words.map((w) => (
+            {words.map((w) => (
               <WordRow
                 key={w.word}
                 word={w.word}
@@ -583,9 +715,9 @@ function Erhua() {
               />
             ))}
           </ul>
-        </Section>
-      ))}
-    </section>
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -605,10 +737,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A label and its value, on the grid every row of the sheet shares. */
-function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div
-      className="grid grid-cols-[7rem_1fr] gap-x-3 py-2 text-sm items-baseline"
+      className="grid grid-cols-[6rem_1fr] gap-x-3 py-2 text-sm items-baseline"
       style={{ borderBottom: '1px solid var(--border)' }}
     >
       <dt style={{ color: 'var(--text-secondary)' }}>{label}</dt>
@@ -636,7 +768,7 @@ function WordRow({
     <li style={{ borderBottom: '1px solid var(--border)' }}>
       <button
         onClick={() => onPlay?.()}
-        className="w-full grid grid-cols-[7rem_1fr_auto] gap-x-3 py-2 min-h-[44px] items-baseline text-left text-sm"
+        className="w-full grid grid-cols-[6rem_1fr_auto] gap-x-3 py-2 min-h-[44px] items-baseline text-left text-sm"
         style={{ cursor: onPlay ? undefined : 'default' }}
         title={onPlay ? 'Hear it' : 'Not played: the voice could read this character in another tone'}
       >
@@ -673,7 +805,10 @@ function SyllableDetail({
 
   const tones = useMemo(() => {
     const all = ALL_TONES.map((t) => {
-      const words = syllableWords(syllable, t, 4);
+      // Words with the northern r have their own section.
+      const words = syllableWords(syllable, t, 6)
+        .filter((w) => !ERHUA.some((e) => e.word === w.word))
+        .slice(0, 4);
       // Play the syllable alone when a character can only be read this
       // way; otherwise the simplest compound, which TTS reads in context.
       // A lone character with several readings (啊) could come out in any
@@ -689,7 +824,6 @@ function SyllableDetail({
   }, [syllable]);
   const yours = useMemo(() => wordsWithSyllable(meanings, syllable), [meanings, syllable]);
   const spellings = finalSpellings(final);
-  const northern = northernSound(initial, final);
 
   return (
     <div>
@@ -727,21 +861,6 @@ function SyllableDetail({
           {hasSpellingTrap(initial, final) && (
             <Fact label="Really said">
               <Sound parts={soundParts(initial, final)} />
-            </Fact>
-          )}
-          {northern && (
-            <Fact
-              label={
-                <>
-                  Northern <NorthStar />
-                </>
-              }
-            >
-              <b>{northern}</b>
-              <p style={{ color: 'var(--text-secondary)' }}>
-                A quick "uh" slips in before the ng, still in one syllable. You will hear both; the plain one is the
-                standard.
-              </p>
             </Fact>
           )}
           {initial && (
@@ -785,6 +904,12 @@ function SyllableDetail({
           </ul>
         </Section>
       )}
+
+      <Northern
+        final={final}
+        ing={northernSound(initial, final)}
+        words={ERHUA.filter((w) => w.syllable === syllable)}
+      />
 
       {tones.map(({ tone, words, alone }) => (
         <Section key={tone} title={`Words with ${markTone(syllable, tone)}${tone === 5 ? ' (neutral tone)' : ''}`}>
