@@ -74,6 +74,11 @@ export async function loadCedict(): Promise<void> {
   return loading;
 }
 
+/** Every parsed entry, in file order. Empty until loadCedict resolves. */
+export function allDictEntries(): readonly DictEntry[] {
+  return allEntries;
+}
+
 export function isLoaded(): boolean {
   return loaded;
 }
