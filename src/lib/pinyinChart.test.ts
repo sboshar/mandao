@@ -3,11 +3,13 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
   ALL_SYLLABLES,
+  ERHUA,
   FINALS,
   INITIALS,
   finalSpellings,
   hasSpellingTrap,
   markTone,
+  northernSound,
   parseSyllable,
   sayLike,
   soundParts,
@@ -244,5 +246,24 @@ describe('examples from CC-CEDICT', () => {
   it('handles ü syllables', () => {
     expect(exampleChars('nü', 3).map((c) => c.char)).toContain('女');
     expect(exampleChars('lü', 4).length).toBeGreaterThan(0);
+  });
+});
+
+describe('northern versions', () => {
+  it('stars exactly the -ing syllables', () => {
+    const starred = INITIALS.flatMap((i) =>
+      FINALS.filter((f) => northernSound(i.id, f.id)).map((f) => spell(i.id, f.id)),
+    );
+    expect(starred.sort()).toEqual(
+      ['bing', 'ding', 'jing', 'ling', 'ming', 'ning', 'ping', 'qing', 'ting', 'xing', 'ying'],
+    );
+    expect(northernSound('t', 'ing')).toBe('t + ee-uhng');
+    expect(northernSound('t', 'in')).toBeNull();
+  });
+  it('writes every érhuà word with 儿 and a final r', () => {
+    for (const w of ERHUA.flatMap((g) => g.words)) {
+      expect(w.word.endsWith('儿')).toBe(true);
+      expect(w.pinyin.endsWith('r') && w.said.endsWith('r')).toBe(true);
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import {
+  ERHUA,
   FINALS,
   FINAL_KINDS,
   INITIALS,
@@ -10,6 +11,7 @@ import {
   finalSpellings,
   hasSpellingTrap,
   markTone,
+  northernSound,
   sayLike,
   soundParts,
   specialNotes,
@@ -202,6 +204,7 @@ export function PinyinChartPage() {
               <Sound parts={[{ text: 'e', kind: 'real' }]} /> what you really say
             </>
           )}
+          &nbsp;·&nbsp; <NorthStar /> also has a northern version
         </p>
       </div>
 
@@ -304,6 +307,8 @@ export function PinyinChartPage() {
         </table>
       </div>
 
+      <Erhua />
+
       {selection && (
         <DetailSheet
           selection={selection}
@@ -373,7 +378,7 @@ function FinalRow({
             {s && (
               <button
                 onClick={() => onSelect({ kind: 'syllable', initial: i.id, final: f.id })}
-                className="w-full min-w-[3.25rem] px-1.5 py-1.5 rounded transition-colors"
+                className="relative w-full min-w-[3.25rem] px-1.5 py-1.5 rounded transition-colors"
                 style={{
                   color: toneColor(tone),
                   background: isSel ? 'var(--accent-subtle)' : undefined,
@@ -384,6 +389,11 @@ function FinalRow({
                 }}
               >
                 {view === 'sound' && trap ? <Sound parts={soundParts(i.id, f.id)} /> : markTone(s, tone)}
+                {northernSound(i.id, f.id) && (
+                  <span className="absolute top-0 right-0.5">
+                    <NorthStar />
+                  </span>
+                )}
               </button>
             )}
           </td>
@@ -538,6 +548,47 @@ function PartDetail({
   );
 }
 
+/** Marks a syllable that northern speakers often say another way. */
+function NorthStar() {
+  return (
+    <span className="text-[10px] leading-none" style={{ color: 'var(--accent)' }}>
+      <span aria-hidden="true">★</span>
+      <span className="sr-only"> northern version</span>
+    </span>
+  );
+}
+
+/** The northern r. It belongs to words, not syllables, so it sits below the chart. */
+function Erhua() {
+  return (
+    <section className="mt-10 max-w-2xl">
+      <h2 className="text-xl font-bold">
+        The northern r <span className="font-normal">(儿化 érhuà)</span>
+      </h2>
+      <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+        Northern speakers, above all in Beijing, curl an r onto the end of some words. The 儿 is not a syllable of its
+        own: 玩儿 is one beat. Elsewhere people mostly leave it off, saying 哪里 for 哪儿. Tap a word to hear it.
+      </p>
+      {ERHUA.map((g) => (
+        <Section key={g.rule} title={g.rule}>
+          <ul>
+            {g.words.map((w) => (
+              <WordRow
+                key={w.word}
+                word={w.word}
+                pinyin={w.pinyin}
+                gloss={w.gloss}
+                tag={w.said === w.pinyin ? undefined : `said ${w.said}`}
+                onPlay={() => speakChinese(w.word)}
+              />
+            ))}
+          </ul>
+        </Section>
+      ))}
+    </section>
+  );
+}
+
 /** One titled block of the syllable sheet. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -554,7 +605,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A label and its value, on the grid every row of the sheet shares. */
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div
       className="grid grid-cols-[7rem_1fr] gap-x-3 py-2 text-sm items-baseline"
@@ -638,6 +689,7 @@ function SyllableDetail({
   }, [syllable]);
   const yours = useMemo(() => wordsWithSyllable(meanings, syllable), [meanings, syllable]);
   const spellings = finalSpellings(final);
+  const northern = northernSound(initial, final);
 
   return (
     <div>
@@ -675,6 +727,21 @@ function SyllableDetail({
           {hasSpellingTrap(initial, final) && (
             <Fact label="Really said">
               <Sound parts={soundParts(initial, final)} />
+            </Fact>
+          )}
+          {northern && (
+            <Fact
+              label={
+                <>
+                  Northern <NorthStar />
+                </>
+              }
+            >
+              <b>{northern}</b>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                A quick "uh" slips in before the ng, still in one syllable. You will hear both; the plain one is the
+                standard.
+              </p>
             </Fact>
           )}
           {initial && (

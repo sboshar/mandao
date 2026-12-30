@@ -514,3 +514,54 @@ export const TONE_MARK_RULE =
 export function numbered(syllable: string, tone: ToneNumber | 5): string {
   return `${syllable}${tone}`;
 }
+
+/**
+ * The northern version of a syllable, or null when it has none. Many northern
+ * speakers slide through an "uh" between the ee and the ng of -ing.
+ */
+export function northernSound(initial: string, final: string): string | null {
+  if (final !== 'ing' || !spell(initial, final)) return null;
+  return [...sayLike(initial, final).slice(0, -1), 'ee-uhng'].join(' + ');
+}
+
+export interface ErhuaWord {
+  word: string;
+  /** As pinyin writes it: the plain syllable plus r. */
+  pinyin: string;
+  /** Roughly what is said once the r has swallowed the ending. */
+  said: string;
+  gloss: string;
+}
+
+/**
+ * Érhuà: the r that northern speech adds to some words, grouped by what it does
+ * to the ending. Only words that text-to-speech says with the r merged in are
+ * here; it reads others (小孩儿, 电影儿) with a separate "er" syllable.
+ */
+export const ERHUA: { rule: string; words: ErhuaWord[] }[] = [
+  {
+    rule: 'After a, e, o or u, just add the r',
+    words: [
+      { word: '哪儿', pinyin: 'nǎr', said: 'nǎr', gloss: 'where' },
+      { word: '那儿', pinyin: 'nàr', said: 'nàr', gloss: 'there' },
+      { word: '这儿', pinyin: 'zhèr', said: 'zhèr', gloss: 'here' },
+      { word: '花儿', pinyin: 'huār', said: 'huār', gloss: 'flower' },
+    ],
+  },
+  {
+    rule: 'A final n or i drops out before the r',
+    words: [
+      { word: '玩儿', pinyin: 'wánr', said: 'wár', gloss: 'to play, have fun' },
+      { word: '好玩儿', pinyin: 'hǎo wánr', said: 'hǎo wár', gloss: 'fun' },
+      { word: '一点儿', pinyin: 'yì diǎnr', said: 'yì diǎr', gloss: 'a little' },
+      { word: '一块儿', pinyin: 'yí kuàir', said: 'yí kuàr', gloss: 'together' },
+      { word: '一会儿', pinyin: 'yí huìr', said: 'yí huèr', gloss: 'a little while' },
+      { word: '味儿', pinyin: 'wèir', said: 'wèr', gloss: 'smell, taste' },
+      { word: '没事儿', pinyin: 'méi shìr', said: 'méi shèr', gloss: "it's fine" },
+    ],
+  },
+  {
+    rule: 'A final ng drops out too, and the vowel goes through the nose',
+    words: [{ word: '有空儿', pinyin: 'yǒu kòngr', said: 'yǒu kòr', gloss: 'to have free time' }],
+  },
+];
