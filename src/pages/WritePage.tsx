@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { WritingPad, type PadMode, type PadResult } from '../components/writing/WritingPad';
 import { CharacterBreakdown } from '../components/writing/CharacterBreakdown';
+import { MeaningCard } from '../components/MeaningCard';
 import { loadPracticeItems } from '../services/writingDeck';
 import {
   filterPracticeItems,
@@ -11,6 +12,7 @@ import {
 } from '../lib/hanzi/practiceSelection';
 import { cachedStrokeChars, prefetchStrokeData } from '../lib/hanzi/strokeData';
 import { pinyin as toPinyin } from 'pinyin-pro';
+import { useNavigationStore } from '../stores/navigationStore';
 
 const MODE_KEY = 'mandao_writing_mode';
 const HINTS_KEY = 'mandao_writing_hints';
@@ -84,7 +86,9 @@ export function WritePage() {
     const known = items && [...items.words, ...items.characters, ...items.sentences].find((it) => it.text === hz);
     return [known ?? adHocItem(hz)];
   }, [directText, items]);
-  const activeQueue = queue ?? directQueue;
+  // The link wins, so "Practise writing" on a card opened mid-session works.
+  const activeQueue = directQueue ?? queue;
+  const [run, setRun] = useState(0);
 
   const exitSession = () => {
     setQueue(null);
@@ -93,16 +97,19 @@ export function WritePage() {
 
   if (activeQueue) {
     return (
+      <>
       <PracticeSession
-        key={activeQueue.map((q) => q.text).join('|') + (queue ? '' : ':direct')}
-        queue={activeQueue}
+        key={`${run}:${activeQueue.map((q) => q.text).join('|')}`}
+        baseQueue={activeQueue}
         mode={mode}
         setMode={setMode}
         hints={hints}
         setHints={setHints}
         onExit={exitSession}
-        onAgain={() => setQueue([...activeQueue])}
+        onAgain={() => setRun((r) => r + 1)}
       />
+      <MeaningCard />
+      </>
     );
   }
 
@@ -289,8 +296,8 @@ interface CharResult extends PadResult {
   item: string;
 }
 
-function PracticeSession({ queue, mode, setMode, hints, setHints, onExit, onAgain }: {
-  queue: PracticeItem[];
+function PracticeSession({ baseQueue, mode, setMode, hints, setHints, onExit, onAgain }: {
+  baseQueue: PracticeItem[];
   mode: PadMode;
   setMode: (m: PadMode) => void;
   hints: boolean;
@@ -303,6 +310,16 @@ function PracticeSession({ queue, mode, setMode, hints, setHints, onExit, onAgai
   const [doneCurrent, setDoneCurrent] = useState(false);
   const [results, setResults] = useState<CharResult[]>([]);
   const [finished, setFinished] = useState(false);
+
+  // Sub-characters the user asked to write, slotted in after the current item.
+  const [extras, setExtras] = useState<{ at: number; item: PracticeItem }[]>([]);
+  const queue = useMemo(() => {
+    const q = [...baseQueue];
+    for (const e of extras) q.splice(e.at, 0, e.item);
+    return q;
+  }, [baseQueue, extras]);
+  const practiseNext = (ch: string) =>
+    setExtras((prev) => [...prev, { at: itemIdx + 1, item: adHocItem(ch) }]);
 
   const item = queue[itemIdx];
   const chars = useMemo(() => hanziOf(item?.text ?? ''), [item]);
@@ -328,6 +345,9 @@ function PracticeSession({ queue, mode, setMode, hints, setHints, onExit, onAgai
   // Enter / → moves on once the character is done.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A focused button (Next, or a sub-character) handles its own Enter.
+      if (e.target instanceof HTMLButtonElement && e.key === 'Enter') return;
+      if (useNavigationStore.getState().isOpen) return;
       if (doneCurrent && (e.key === 'Enter' || e.key === 'ArrowRight')) next();
     };
     window.addEventListener('keydown', onKey);
@@ -449,7 +469,7 @@ function PracticeSession({ queue, mode, setMode, hints, setHints, onExit, onAgai
           {mode === 'memory' && !doneCurrent ? (
             <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Shown once you've written it.</p>
           ) : (
-            <CharacterBreakdown char={char} />
+            <CharacterBreakdown key={`${itemIdx}-${charIdx}`} char={char} onPractise={practiseNext} />
           )}
         </div>
       </div>

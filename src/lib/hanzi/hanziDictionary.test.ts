@@ -10,6 +10,8 @@ import {
   glossComponents,
   breakdownFormula,
   shortDefinition,
+  subCharacters,
+  isRadical,
 } from './hanziDictionary';
 
 const SAMPLE = [
@@ -85,5 +87,32 @@ describe('components', () => {
   it('shortDefinition takes the first sense', () => {
     expect(shortDefinition('woman, girl; female')).toBe('woman');
     expect(shortDefinition(undefined)).toBeUndefined();
+  });
+});
+
+describe('subCharacters (bundled data)', () => {
+  const dict = parseDictionary(
+    readFileSync(resolve(__dirname, '../../../public/makemeahanzi/dictionary.txt'), 'utf8'),
+  );
+  const parts = (c: string) => subCharacters(c, dict).map((s) => s.char);
+
+  it('gives the parts of a character with reading and gloss', () => {
+    expect(subCharacters('视', dict)).toEqual([
+      { char: '礻', english: 'spirit', pinyin: 'shì' },
+      { char: '见', english: 'to see', pinyin: 'jiàn' },
+    ]);
+  });
+
+  it('flattens nested parts, and drops strokes, unknowns and repeats', () => {
+    expect(parts('爱')).toEqual(['爫', '冖', '友']);
+    expect(parts('中')).toEqual(['口']);
+    expect(parts('友')).toEqual(['又']);
+    expect(parts('林')).toEqual(['木']);
+    expect(parts('?')).toEqual([]);
+  });
+
+  it('knows which parts are radicals', () => {
+    expect(isRadical('扌', dict)).toBe(true);
+    expect(isRadical('射', dict)).toBe(false);
   });
 });

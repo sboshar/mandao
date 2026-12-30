@@ -207,3 +207,41 @@ export function breakdownFormula(char: string, parts: ComponentGloss[]): string 
   });
   return `${char} = ${terms.join(' + ')}`;
 }
+
+// ── Sub-characters worth saving to the deck ────────────────────────────────
+
+/** Bare strokes: parts of a drawing, not characters anyone studies. */
+const BARE_STROKES = new Set(Array.from('丶丿丨亅乚乀乁𠃌𠃊'));
+
+export interface SubCharacter {
+  char: string;
+  english: string;
+  /** Diacritic reading, or '' when the dictionary has none. */
+  pinyin: string;
+}
+
+/**
+ * The characters `char` is built from, each once, in reading order. Nested
+ * structures are flattened (爱 = ⿱⿱爫冖友 gives 爫, 冖, 友). Unidentified
+ * parts, bare strokes and parts without a definition are left out.
+ */
+export function subCharacters(char: string, dict: Map<string, HanziDictEntry>): SubCharacter[] {
+  const entry = dict.get(char);
+  if (!entry) return [];
+  const leaves = characterComponents(entry).flatMap((c) => Array.from(c.text));
+  return [...new Set(leaves)].flatMap((leaf) => {
+    if (leaf === char || BARE_STROKES.has(leaf)) return [];
+    const sub = dict.get(leaf);
+    const english = shortDefinition(sub?.definition);
+    return sub && english ? [{ char: leaf, english, pinyin: sub.pinyin[0] ?? '' }] : [];
+  });
+}
+
+/**
+ * Radicals are where splitting stops. The data will go on to split 扌 (hand)
+ * into 二 + 亅 and 见 into 冂 + 儿, which describes the drawing and says
+ * nothing about the meaning.
+ */
+export function isRadical(char: string, dict: Map<string, HanziDictEntry>): boolean {
+  return dict.get(char)?.radical === char;
+}

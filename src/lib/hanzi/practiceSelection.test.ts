@@ -58,11 +58,11 @@ describe('buildPracticeItems', () => {
     expect(characters.map((c) => c.text)).toEqual(['妈', '你', '好', '女']);
   });
 
-  it('labels characters from the character meaning, not a word or component', () => {
+  it('labels characters from the character meaning first, a component last', () => {
     const hao = characters.find((c) => c.text === '好')!;
     expect(hao).toMatchObject({ pinyin: 'hào', english: 'to like', meaningId: 'c2' });
     expect(characters.find((c) => c.text === '你')!.english).toBeUndefined();
-    expect(characters.find((c) => c.text === '女')!.meaningId).toBeUndefined();
+    expect(characters.find((c) => c.text === '女')!).toMatchObject({ english: 'woman', meaningId: 'k1' });
   });
 
   it('filters by characters, toneless pinyin, or English', () => {

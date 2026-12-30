@@ -41,6 +41,9 @@ export interface PracticeItem {
   addedAt: number;
 }
 
+/** Which saved meaning labels a character when it has several. */
+const LABEL_RANK: Record<Meaning['type'], number> = { character: 0, word: 1, component: 2 };
+
 /**
  * Build the practice list from the deck.
  *
@@ -48,7 +51,7 @@ export interface PracticeItem {
  *   Several senses of one headword collapse into one item (glosses joined).
  * - Characters: every distinct character across all meanings and sentences.
  *   Pinyin and English come from the user's 'character' meaning when there is
- *   one, else from a one-character word meaning with that headword.
+ *   one, else a one-character word, else a component (sub-character).
  *
  * - Sentences: each saved sentence, as its characters without punctuation.
  *
@@ -74,9 +77,9 @@ export function buildPracticeItems(
     if (hz.length === 0) continue;
     for (const ch of hz) touchChar(ch, m.createdAt);
 
-    if (hz.length === 1 && m.type !== 'component') {
+    if (hz.length === 1) {
       const prev = charMeaning.get(hz[0]);
-      if (!prev || (prev.type !== 'character' && m.type === 'character')) charMeaning.set(hz[0], m);
+      if (!prev || LABEL_RANK[m.type] < LABEL_RANK[prev.type]) charMeaning.set(hz[0], m);
     }
 
     if (m.type === 'word' && hz.length >= 2) {

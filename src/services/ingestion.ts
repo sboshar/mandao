@@ -20,7 +20,14 @@ import type {
   ReviewMode,
   MeaningFlag,
 } from '../db/schema';
-import { applyToneSandhi, numericStringToDiacritic } from './toneSandhi';
+import { applyToneSandhi, normalizePinyinSyllable, numericStringToDiacritic } from './toneSandhi';
+import {
+  isRadical,
+  loadHanziDictionary,
+  subCharacters,
+  type HanziDictEntry,
+  type SubCharacter,
+} from '../lib/hanzi/hanziDictionary';
 import { TUTORIAL_SOURCE } from '../data/tutorialSentences';
 
 /**
@@ -134,6 +141,8 @@ export async function ingestSentence(input: SentenceInput): Promise<string> {
       pinyinSandhi: '',
     });
   }
+
+  await addSubCharacters(acc);
 
   const sandhiSyllables = applyToneSandhi(allPinyinNumeric, allHanzi);
   const basePinyin = numericStringToDiacritic(allPinyinNumeric.join(' '));
@@ -438,6 +447,101 @@ async function decomposeWord(
     await repo.insertMeaningLink(link);
     acc.meaningLinks.push(link);
   }
+}
+
+/** How long a save may wait for the breakdown dictionary before going without. */
+const DICTIONARY_TIMEOUT_MS = 5000;
+
+async function loadDictionaryOrNull(): Promise<Map<string, HanziDictEntry> | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), DICTIONARY_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([loadHanziDictionary().catch(() => null), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Save what each character in this ingest is built from: 视 brings in 礻 and
+ * 见, linked with role 'component'. Continues through parts that are
+ * characters in their own right (谢 → 射 → 身 + 寸) and stops at radicals.
+ *
+ * Covers reused characters too, so ones saved before this existed pick up
+ * their parts the next time a sentence uses them. An extra, never a
+ * requirement: without the dictionary the sentence still saves.
+ */
+async function addSubCharacters(acc: IngestAccumulator): Promise<void> {
+  const dict = await loadDictionaryOrNull();
+  if (!dict) return;
+
+  const queue = [...acc.allMeanings.values()].filter((m) => Array.from(m.headword).length === 1);
+  const seen = new Set(queue.map((m) => m.id));
+
+  for (let i = 0; i < queue.length; i++) {
+    const parent = queue[i];
+    if ((await repo.getMeaningLinkCountByParent(parent.id)) > 0) continue;
+
+    const subs = subCharacters(parent.headword, dict);
+    for (let position = 0; position < subs.length; position++) {
+      const child = await findOrCreateComponentMeaning(subs[position], acc);
+      const link: MeaningLink = {
+        id: uuid(),
+        parentMeaningId: parent.id,
+        childMeaningId: child.id,
+        position,
+        role: 'component',
+      };
+      await repo.insertMeaningLink(link);
+      acc.meaningLinks.push(link);
+
+      if (!seen.has(child.id)) {
+        seen.add(child.id);
+        if (!isRadical(child.headword, dict)) queue.push(child);
+      }
+    }
+  }
+}
+
+/**
+ * Reuse a saved meaning with the same character and reading, whatever its
+ * type, so 见 inside 视 points at the 见 the learner already has.
+ */
+async function findOrCreateComponentMeaning(
+  sub: SubCharacter,
+  acc: IngestAccumulator,
+): Promise<Meaning> {
+  const pinyinNumeric = normalizePinyinSyllable(sub.pinyin);
+  const candidates = (await repo.getMeaningsByHeadword(sub.char)).filter(
+    (m) => !pinyinNumeric || m.pinyinNumeric === pinyinNumeric,
+  );
+  const existing =
+    candidates.find((m) => m.englishShort === sub.english) ??
+    candidates.find((m) => m.type === 'component') ??
+    candidates[0];
+  if (existing) {
+    acc.allMeanings.set(existing.id, existing);
+    return existing;
+  }
+
+  const meaning: Meaning = {
+    id: uuid(),
+    headword: sub.char,
+    pinyinNumeric,
+    partOfSpeech: '',
+    englishShort: sub.english,
+    englishFull: sub.english,
+    type: 'component',
+    level: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  await repo.insertMeaning(meaning);
+  acc.meanings.push(meaning);
+  acc.allMeanings.set(meaning.id, meaning);
+  return meaning;
 }
 
 // ============================================================
