@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { hanziOf } from '../lib/hanzi/practiceSelection';
 import { useNavigationStore } from '../stores/navigationStore';
 import * as repo from '../db/repo';
 import type { Meaning, Sentence, SrsCard } from '../db/schema';
@@ -29,7 +31,8 @@ interface CharBreakdownItem {
 }
 
 function MeaningContent() {
-  const { current, push } = useNavigationStore();
+  const { current, push, close } = useNavigationStore();
+  const navigate = useNavigate();
   const [meaning, setMeaning] = useState<Meaning | null>(null);
   const [sentences, setSentences] = useState<Sentence[]>([]);
   const [otherMeanings, setOtherMeanings] = useState<Meaning[]>([]);
@@ -98,7 +101,22 @@ function MeaningContent() {
           ))}
         </div>
 
-        <AudioButton text={meaning.headword} className="mt-2" />
+        <div className="mt-2 flex items-center justify-center gap-2">
+          <AudioButton text={meaning.headword} />
+          {hanziOf(meaning.headword).length > 0 && (
+            <button
+              onClick={() => {
+                close();
+                navigate(`/write?text=${encodeURIComponent(hanziOf(meaning.headword).join(''))}`);
+              }}
+              className="px-2.5 py-1 rounded-full text-xs transition-colors"
+              style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
+              title="Draw this stroke by stroke"
+            >
+              ✍ Practise writing
+            </button>
+          )}
+        </div>
         <div className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{meaning.partOfSpeech}</div>
         {meaning.isTransliteration && (
           <div
