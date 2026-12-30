@@ -5,8 +5,12 @@ import {
   ALL_SYLLABLES,
   FINALS,
   INITIALS,
+  finalSpellings,
+  hasSpellingTrap,
   markTone,
   parseSyllable,
+  sayLike,
+  soundParts,
   specialNotes,
   spell,
 } from './pinyinChart';
@@ -48,6 +52,9 @@ describe('spell', () => {
     expect(spell('j', 'u')).toBeNull(); // ju is ü, never u
     expect(spell('b', 'uo')).toBeNull(); // written bo
     expect(spell('g', 'i')).toBeNull();
+    expect(spell('z', 'i')).toBeNull(); // zi is the buzzing -i
+    expect(spell('z', '-i')).toBe('zi');
+    expect(spell('b', '-i')).toBeNull();
   });
 
   it('reaches every syllable in the list from exactly one cell', () => {
@@ -99,6 +106,54 @@ describe('markTone', () => {
   });
 });
 
+describe('soundParts', () => {
+  // [x] is said but not written that way, (x) is written but silent.
+  const show = (i: string, f: string) =>
+    soundParts(i, f)
+      .map((p) => (p.kind === 'real' ? `[${p.text}]` : p.kind === 'silent' ? `(${p.text})` : p.text))
+      .join('');
+
+  it('shows hidden, silent and changed sounds', () => {
+    expect(show('d', 'uei')).toBe('du[e]i');
+    expect(show('l', 'iou')).toBe('li[o]u');
+    expect(show('b', 'o')).toBe('b[u]o');
+    expect(show('', 'i')).toBe('(y)i');
+    expect(show('', 'ü')).toBe('(y)[ü]');
+    expect(show('q', 'üan')).toBe('q[ü][e]n');
+    expect(show('t', 'ian')).toBe('ti[e]n');
+    expect(show('sh', '-i')).toBe('sh[r]');
+  });
+  it('leaves syllables that sound as written alone', () => {
+    expect(show('', 'uei')).toBe('wei');
+    expect(show('n', 'ü')).toBe('nü');
+    expect(hasSpellingTrap('m', 'a')).toBe(false);
+  });
+  it('only ever hides or adds letters it marks', () => {
+    for (const i of INITIALS)
+      for (const f of FINALS) {
+        const s = spell(i.id, f.id);
+        const parts = soundParts(i.id, f.id);
+        if (!s) expect(parts).toEqual([]);
+        else if (!hasSpellingTrap(i.id, f.id)) expect(parts[0].text).toBe(s);
+        else expect(parts.map((p) => p.text).join(''), s).toContain(i.id);
+      }
+  });
+});
+
+describe('sayLike and finalSpellings', () => {
+  it('sounds out a syllable in English', () => {
+    expect(sayLike('d', 'uei')).toEqual(['d', 'way']);
+    expect(sayLike('q', 'i')).toEqual(['ch', 'ee']);
+    expect(sayLike('', 'iou')).toEqual(['yo']);
+  });
+  it('contrasts a final on its own with the same final after a consonant', () => {
+    expect(finalSpellings('uei')).toMatchObject({ alone: 'wei', joined: [{ ending: 'ui' }] });
+    expect(finalSpellings('ü')?.joined.map((j) => j.ending)).toEqual(['ü', 'u']);
+    expect(finalSpellings('ueng')).toEqual({ alone: 'weng', joined: [] });
+    expect(finalSpellings('ang')).toBeNull();
+  });
+});
+
 describe('specialNotes', () => {
   const ids = (i: string, f: string) => specialNotes(i, f).map((n) => n.id);
 
@@ -121,8 +176,8 @@ describe('specialNotes', () => {
     expect(ids('j', 'ün')).toContain('un-is-ün');
   });
   it('explains the buzzing i after z c s and zh ch sh r', () => {
-    expect(ids('s', 'i')).toContain('zi-buzz');
-    expect(ids('sh', 'i')).toContain('zhi-buzz');
+    expect(ids('s', '-i')).toContain('zi-buzz');
+    expect(ids('sh', '-i')).toContain('zhi-buzz');
     expect(ids('x', 'i')).not.toContain('zi-buzz');
   });
   it('explains u after j q x and nü vs nu', () => {
@@ -151,6 +206,13 @@ describe('examples from CC-CEDICT', () => {
     expect(bo1.every((c) => c.level !== undefined)).toBe(true);
     expect(bo1.find((c) => c.char === '波')?.gloss).toBe('wave');
     expect(exampleChars('shu', 4)[0]).toMatchObject({ char: '树', level: 1 });
+  });
+  it('files words under their everyday reading', () => {
+    const has = (syl: string, t: 1 | 2 | 3 | 4, w: string) => syllableWords(syl, t, 50).some((x) => x.word === w);
+    expect(has('zhui', 1, '追')).toBe(true);
+    expect(has('dui', 1, '追')).toBe(false); // a rare reading, "to sculpt"
+    expect(has('jie', 2, '结果')).toBe(true);
+    expect(has('da', 3, '打')).toBe(true);
   });
   it('only plays characters TTS cannot misread', () => {
     expect(speakableChar('ma', 2)).toBe('麻'); // not 吗, which TTS reads as ma

@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   FINALS,
+  FINAL_KINDS,
   INITIALS,
+  PLACE_LABEL,
   TONES,
   TONE_MARK_RULE,
+  finalSpellings,
+  hasSpellingTrap,
   markTone,
+  sayLike,
+  soundParts,
   specialNotes,
   spell,
-  type SpecialNote,
+  type Place,
+  type SoundPart,
   type ToneNumber,
 } from '../lib/pinyinChart';
 import { exampleChars, speakableChar, syllableWords, type SyllableWord } from '../lib/pinyinExamples';
@@ -28,12 +35,16 @@ const TONE_NUMBERS: ToneNumber[] = [1, 2, 3, 4];
 /** Chart columns with the no-initial column first, so a, yi, wu, yu lead their rows. */
 const COLUMNS = [...INITIALS.filter((i) => i.id === ''), ...INITIALS.filter((i) => i.id !== '')];
 
-const GROUP_LABEL: Record<string, string> = {
-  a: 'a, o, e finals',
-  i: 'i finals',
-  u: 'u finals',
-  ü: 'ü finals',
-};
+/** Runs of neighbouring columns made in the same part of the mouth. */
+const PLACES = COLUMNS.reduce<{ place: Place; span: number }[]>((runs, c) => {
+  const last = runs[runs.length - 1];
+  if (last?.place === c.place) last.span++;
+  else runs.push({ place: c.place, span: 1 });
+  return runs;
+}, []);
+
+/** What the cells show: pinyin as written, or marked up with what is really said. */
+type View = 'spelling' | 'sound';
 
 const toneColor = (t: ToneNumber | 5) => `var(--tone-${t})`;
 
@@ -42,33 +53,42 @@ function finalLabel(f: (typeof FINALS)[number]) {
   return f.written ? `${f.id} (${f.written})` : f.id;
 }
 
-/**
- * Every special case in the chart, once each, with the first syllable that
- * shows it. Built from specialNotes so the list and the cells never disagree.
- */
-function allSpecialCases(): { note: SpecialNote; example: string }[] {
-  const seen = new Map<string, { note: SpecialNote; example: string }>();
-  for (const f of FINALS) {
-    for (const i of INITIALS) {
-      const s = spell(i.id, f.id);
-      if (!s) continue;
-      for (const note of specialNotes(i.id, f.id)) {
-        if (!seen.has(note.id)) seen.set(note.id, { note, example: s });
-      }
-    }
-  }
-  const rank = (id: string) => {
-    const i = CASE_ORDER.indexOf(id);
-    return i === -1 ? CASE_ORDER.length : i;
-  };
-  return [...seen.values()].sort((a, b) => rank(a.note.id) - rank(b.note.id));
+/** A syllable as it is said: silent letters struck out, the real sound highlighted. */
+function Sound({ parts }: { parts: SoundPart[] }) {
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.kind === 'silent' ? (
+          <s key={i} style={{ color: 'var(--text-secondary)' }}>
+            {p.text}
+          </s>
+        ) : p.kind === 'real' ? (
+          <mark
+            key={i}
+            className="rounded-sm font-semibold"
+            style={{ background: 'var(--warning-subtle)', color: 'var(--sandhi-underline)' }}
+          >
+            {p.text}
+          </mark>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
+  );
 }
 
-/** Most surprising first: the silent y/w and hidden vowels trip learners up most. */
-const CASE_ORDER = [
-  'yu-is-u', 'yw-spelling', 'u-after-jqx', 'nu-vs-nü', 'bo-is-buo', 'iu-is-iou', 'ui-is-uei',
-  'un-is-uen', 'un-is-ün', 'zi-buzz', 'zhi-buzz', 'e-is-uh', 'ian-is-yen', 'ong-is-oong', 'letter-trap',
-];
+/** An English hint with the matching letters in bold: "s[p]in". */
+function Hint({ text }: { text: string }) {
+  const [, before, match, after] = /^(.*)\[(.+)\](.*)$/.exec(text) ?? ['', text, '', ''];
+  return (
+    <>
+      {before}
+      <b style={{ color: 'var(--text-primary)' }}>{match}</b>
+      {after}
+    </>
+  );
+}
 
 /** Your own saved words that use this syllable, in any tone. */
 function wordsWithSyllable(meanings: Meaning[], syllable: string): Meaning[] {
@@ -88,7 +108,7 @@ export function PinyinChartPage() {
   const [tone, setTone] = useState<ToneNumber | 5>(1);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [meanings, setMeanings] = useState<Meaning[]>([]);
-  const specialCases = useMemo(() => allSpecialCases(), []);
+  const [view, setView] = useState<View>('spelling');
 
   useEffect(() => {
     repo.getAllMeanings().then(setMeanings).catch(() => setMeanings([]));
@@ -122,7 +142,7 @@ export function PinyinChartPage() {
 
       <p className="text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>
         Tap a tone to hear how it moves, a column or row heading for how that sound is made, or a
-        syllable for its spelling traps and examples.
+        syllable for how it is really said and common words that use it.
       </p>
 
       {/* Tones */}
@@ -143,6 +163,36 @@ export function PinyinChartPage() {
         ))}
       </div>
 
+      {/* Spelling or sound */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+        <div className="flex rounded-lg p-1" role="group" aria-label="Show" style={{ background: 'var(--bg-inset)' }}>
+          {(['spelling', 'sound'] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              className="px-4 min-h-[36px] rounded-md text-sm font-medium"
+              style={{
+                background: view === v ? 'var(--bg-surface)' : 'transparent',
+                color: view === v ? 'var(--text-primary)' : 'var(--text-secondary)',
+              }}
+            >
+              {v === 'spelling' ? 'Spelling' : 'Sound'}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {view === 'spelling' ? (
+            'Dotted underline: not said the way it is spelled.'
+          ) : (
+            <>
+              <Sound parts={[{ text: 'y', kind: 'silent' }]} /> written but silent &nbsp;·&nbsp;{' '}
+              <Sound parts={[{ text: 'e', kind: 'real' }]} /> what you really say
+            </>
+          )}
+        </p>
+      </div>
+
       {/* Chart */}
       <div
         className="overflow-auto rounded-lg border max-h-[70vh]"
@@ -150,10 +200,10 @@ export function PinyinChartPage() {
       >
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
-            {/* Axis names. The row is h-7 so the initials below can stick at top-7. */}
+            {/* Axis names and mouth positions. Both rows are h-7 (28px); the rows below stick 1px early so nothing shows through the seams. */}
             <tr className="h-7">
               <th
-                rowSpan={2}
+                rowSpan={3}
                 scope="col"
                 className="sticky top-0 left-0 z-30 px-2 pb-2 text-xs font-semibold text-left align-bottom whitespace-nowrap"
                 style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
@@ -170,80 +220,74 @@ export function PinyinChartPage() {
                 <span className="sticky left-24 inline-block px-4">Initials →</span>
               </th>
             </tr>
+            <tr className="h-7">
+              {PLACES.map((g) => (
+                <th
+                  key={g.place}
+                  colSpan={g.span}
+                  scope="colgroup"
+                  className="sticky top-[27px] z-20 h-7 px-1 py-0 text-xs font-normal whitespace-nowrap"
+                  style={{
+                    background: 'var(--bg-inset)',
+                    color: 'var(--text-secondary)',
+                    borderLeft: GROUP_BORDER,
+                  }}
+                >
+                  {PLACE_LABEL[g.place]}
+                </th>
+              ))}
+            </tr>
             <tr>
               {COLUMNS.map((i) => (
-                <th key={i.id || 'zero'} className="sticky top-7 z-20 p-0" style={{ background: 'var(--bg-inset)' }}>
+                <th
+                  key={i.id || 'zero'}
+                  scope="col"
+                  className="sticky top-[55px] z-20 p-0 align-top"
+                  style={{ background: 'var(--bg-inset)', borderLeft: startsPlace(i.id) ? GROUP_BORDER : undefined }}
+                >
                   <button
                     onClick={() => setSelection({ kind: 'initial', id: i.id })}
-                    className="w-full px-2 py-2 font-semibold"
+                    className="w-full px-2 pt-1 pb-2 font-semibold"
                     title={i.id ? `How to say ${i.id}` : 'No initial consonant'}
                   >
                     {i.id || '∅'}
+                    <span className="block text-[11px] font-normal" style={{ color: 'var(--text-secondary)' }}>
+                      <Hint text={i.hint} />
+                    </span>
+                    {i.puff && (
+                      <span className="block text-[11px] font-normal" style={{ color: 'var(--sandhi-underline)' }}>
+                        + puff
+                      </span>
+                    )}
                   </button>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {FINALS.map((f, idx) => {
-              const groupStart = idx === 0 || FINALS[idx - 1].group !== f.group;
-              return (
-                <FinalRow
-                  key={f.id}
-                  final={f}
-                  groupStart={groupStart}
-                  tone={tone}
-                  selected={selection}
-                  onSelect={setSelection}
-                />
-              );
-            })}
+            {FINAL_KINDS.map((k) => (
+              <Fragment key={k.kind}>
+                <tr>
+                  <th
+                    colSpan={COLUMNS.length + 1}
+                    scope="colgroup"
+                    className="p-0 text-left font-normal"
+                    style={{ borderTop: '2px solid var(--border-strong)' }}
+                  >
+                    <span className="sticky left-0 inline-block px-2 pt-3 pb-1.5 text-sm">
+                      <b>{k.title}</b>{' '}
+                      <span style={{ color: 'var(--text-secondary)' }}>· {k.text}</span>
+                    </span>
+                  </th>
+                </tr>
+                {FINALS.filter((f) => f.kind === k.kind).map((f) => (
+                  <FinalRow key={f.id} final={f} view={view} tone={tone} selected={selection} onSelect={setSelection} />
+                ))}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>
-
-      {/* Special cases */}
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold mb-1">Where spelling and sound part ways</h2>
-        <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-          Every special case in the chart. Tap an example to open it.
-        </p>
-        <div className="grid sm:grid-cols-2 gap-3">
-          {specialCases.map(({ note, example }) => (
-            <div
-              key={note.id}
-              className="rounded-lg p-3 border"
-              style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
-            >
-              <div className="flex items-baseline justify-between gap-2 mb-1">
-                <h3 className="font-semibold text-sm">{note.title}</h3>
-                <button
-                  className="text-sm underline shrink-0"
-                  style={{ color: 'var(--accent)' }}
-                  onClick={() => {
-                    const cell = findCell(example);
-                    if (cell) setSelection({ kind: 'syllable', ...cell });
-                  }}
-                >
-                  {example}
-                </button>
-              </div>
-              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                {note.text}
-              </p>
-            </div>
-          ))}
-          <div
-            className="rounded-lg p-3 border"
-            style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
-          >
-            <h3 className="font-semibold text-sm mb-1">Where the tone mark goes</h3>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {TONE_MARK_RULE}
-            </p>
-          </div>
-        </div>
-      </section>
 
       {selection && (
         <DetailSheet
@@ -257,45 +301,56 @@ export function PinyinChartPage() {
   );
 }
 
-function findCell(syllable: string): { initial: string; final: string } | null {
-  for (const i of INITIALS) for (const f of FINALS) if (spell(i.id, f.id) === syllable) return { initial: i.id, final: f.id };
-  return null;
+const GROUP_BORDER = '1px solid var(--border-strong)';
+
+/** Whether a column is the first of its mouth position, where the divider goes. */
+function startsPlace(id: string): boolean {
+  const i = COLUMNS.findIndex((c) => c.id === id);
+  return i === 0 || COLUMNS[i - 1].place !== COLUMNS[i].place;
 }
 
 function FinalRow({
   final: f,
-  groupStart,
+  view,
   tone,
   selected,
   onSelect,
 }: {
   final: (typeof FINALS)[number];
-  groupStart: boolean;
+  view: View;
   tone: ToneNumber | 5;
   selected: Selection | null;
   onSelect: (s: Selection) => void;
 }) {
-  const borderTop = groupStart ? '2px solid var(--border-strong)' : '1px solid var(--border)';
+  const borderTop = '1px solid var(--border)';
   return (
     <tr>
       <th
         className="sticky left-0 z-10 p-0 text-left"
+        scope="row"
         style={{ background: 'var(--bg-inset)', borderTop }}
-        title={groupStart ? GROUP_LABEL[f.group] : undefined}
       >
         <button
           onClick={() => onSelect({ kind: 'final', id: f.id })}
           className="w-full px-2 py-1.5 font-semibold text-left whitespace-nowrap"
         >
           {finalLabel(f)}
+          <span className="block text-[11px] font-normal" style={{ color: 'var(--text-secondary)' }}>
+            {f.say}
+          </span>
         </button>
       </th>
       {COLUMNS.map((i) => {
         const s = spell(i.id, f.id);
+        const trap = hasSpellingTrap(i.id, f.id);
         const isSel =
           selected?.kind === 'syllable' && selected.initial === i.id && selected.final === f.id;
         return (
-          <td key={i.id || 'zero'} className="p-0 text-center" style={{ borderTop }}>
+          <td
+            key={i.id || 'zero'}
+            className="p-0 text-center"
+            style={{ borderTop, borderLeft: startsPlace(i.id) ? GROUP_BORDER : undefined }}
+          >
             {s && (
               <button
                 onClick={() => onSelect({ kind: 'syllable', initial: i.id, final: f.id })}
@@ -305,11 +360,11 @@ function FinalRow({
                   background: isSel ? 'var(--accent-subtle)' : undefined,
                   outline: isSel ? '2px solid var(--accent)' : undefined,
                   // Mark the cells with a spelling trap so they're findable at a glance.
-                  textDecoration: specialNotes(i.id, f.id).length ? 'underline dotted' : undefined,
+                  textDecoration: view === 'spelling' && trap ? 'underline dotted' : undefined,
                   textUnderlineOffset: '3px',
                 }}
               >
-                {markTone(s, tone)}
+                {view === 'sound' && trap ? <Sound parts={soundParts(i.id, f.id)} /> : markTone(s, tone)}
               </button>
             )}
           </td>
@@ -387,6 +442,10 @@ function ToneDetail({ tone }: { tone: ToneNumber | 5 }) {
           ▶ {markTone('ma', tone)} {say}
         </button>
       )}
+      <h3 className="text-sm font-semibold mt-5 mb-1">Where the mark goes</h3>
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+        {TONE_MARK_RULE}
+      </p>
     </div>
   );
 }
@@ -460,6 +519,39 @@ function PartDetail({
   );
 }
 
+/** How to say a syllable, what its spelling hides, and how the final is written elsewhere. */
+function SaidLike({ initial, final, syllable }: { initial: string; final: string; syllable: string }) {
+  const spellings = finalSpellings(final);
+  const muted = { color: 'var(--text-secondary)' };
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 mb-4 text-sm items-baseline">
+      <dt style={muted}>Say it like</dt>
+      <dd className="text-base font-semibold">{sayLike(initial, final).join(' + ')}</dd>
+      {hasSpellingTrap(initial, final) && (
+        <>
+          <dt style={muted}>Really</dt>
+          <dd className="text-base">
+            {syllable} → <Sound parts={soundParts(initial, final)} />
+          </dd>
+        </>
+      )}
+      {spellings && (
+        <>
+          <dt style={muted}>Spelled</dt>
+          <dd>
+            <b>{spellings.alone}</b> on its own
+            {spellings.joined.map((j) => (
+              <span key={j.ending} className="block">
+                <b>-{j.ending}</b> after a consonant: {j.examples.join(', ')}
+              </span>
+            ))}
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
 function SyllableDetail({
   initial,
   final,
@@ -514,6 +606,8 @@ function SyllableDetail({
           </button>
         ))}
       </div>
+
+      <SaidLike initial={initial} final={final} syllable={syllable} />
 
       {/* Breakdown */}
       <div className="grid grid-cols-2 gap-2 mb-4 text-sm">

@@ -61,72 +61,107 @@ export interface PartInfo {
   sounds: string;
   /** Longer guidance, the mistakes English speakers tend to make. */
   how: string;
+  /** The sound respelled for an English reader, used to sound out a syllable: "way" for uei. */
+  say: string;
+}
+
+/** Where the mouth makes a consonant. Neighbours in a group share a tongue position. */
+export type Place = 'none' | 'lips' | 'tip' | 'back' | 'down' | 'curled' | 'teeth';
+
+export const PLACE_LABEL: Record<Place, string> = {
+  none: 'None',
+  lips: 'Lips',
+  tip: 'Tongue tip',
+  back: 'Back of tongue',
+  down: 'Tongue down',
+  curled: 'Tongue curled',
+  teeth: 'Behind teeth',
+};
+
+export interface InitialInfo extends PartInfo {
+  place: Place;
+  /** An English word with the matching letters in brackets, e.g. "s[p]in". */
+  hint: string;
+  /** Said with a strong puff of air, the only thing separating p from b. */
+  puff?: boolean;
 }
 
 /** '' is the zero initial: syllables that begin with a vowel. */
-export const INITIALS: PartInfo[] = [
-  { id: 'b', sounds: 'p in "spin"', how: 'Not a voiced English b. Unaspirated: no puff of air. Hold a hand in front of your mouth: b should barely move it, p should.' },
-  { id: 'p', sounds: 'p in "pin"', how: 'Aspirated, with a strong puff of air. The puff, not voicing, is what separates p from b.' },
-  { id: 'm', sounds: 'm in "me"', how: 'As in English.' },
-  { id: 'f', sounds: 'f in "far"', how: 'As in English.' },
-  { id: 'd', sounds: 't in "stop"', how: 'Unaspirated, no puff of air. Not a voiced English d.' },
-  { id: 't', sounds: 't in "top"', how: 'Aspirated, with a strong puff of air.' },
-  { id: 'n', sounds: 'n in "no"', how: 'As in English.' },
-  { id: 'l', sounds: 'l in "leaf"', how: 'A clear l at the start of the syllable. Mandarin has no "dark" l, because l never ends a syllable.' },
-  { id: 'g', sounds: 'k in "skin"', how: 'Unaspirated, no puff of air. Not a voiced English g.' },
-  { id: 'k', sounds: 'k in "kin"', how: 'Aspirated, with a strong puff of air.' },
-  { id: 'h', sounds: 'h, but rougher', how: 'Made further back than English h, with some friction, between h and the ch in Scottish "loch". Do not overdo the scrape.' },
-  { id: 'j', sounds: 'j in "jeep", tongue down', how: 'Tongue tip rests behind the lower front teeth while the middle of the tongue presses the roof of the mouth. Unaspirated. Only ever followed by i or ü.' },
-  { id: 'q', sounds: 'ch in "cheap", tongue down', how: 'Not "kw". Same tongue position as j, but aspirated with a strong puff of air. Only ever followed by i or ü.' },
-  { id: 'x', sounds: 'between s and sh', how: 'Not "ks". Tongue tip behind the lower front teeth, lips spread, as in a whispered "she" said with a smile. Only ever followed by i or ü.' },
-  { id: 'zh', sounds: 'j in "judge", tongue curled', how: 'Curl the tongue tip up toward the ridge behind the top teeth (retroflex). Unaspirated.' },
-  { id: 'ch', sounds: 'ch in "church", tongue curled', how: 'Same curled tongue as zh, aspirated with a strong puff of air.' },
-  { id: 'sh', sounds: 'sh in "shirt", tongue curled', how: 'Same curled tongue as zh and ch.' },
-  { id: 'r', sounds: 's in "pleasure", tongue curled', how: 'Not the English r. Tongue curled as for sh, but voiced: halfway between the English r and the s in "pleasure".' },
-  { id: 'z', sounds: 'ds in "kids"', how: 'Not an English z. Tongue tip at the back of the top teeth, unaspirated.' },
-  { id: 'c', sounds: 'ts in "cats"', how: 'Not "k" or "s". Like the ts in "cats", aspirated with a strong puff of air.' },
-  { id: 's', sounds: 's in "sun"', how: 'As in English.' },
-  { id: '', sounds: 'no consonant', how: 'The syllable starts with its vowel. When that vowel is i, u or ü, the spelling adds y or w in front, which are not pronounced as separate sounds (see the note on that row).' },
+export const INITIALS: InitialInfo[] = [
+  { id: 'b', place: 'lips', hint: 's[p]in', say: 'b', sounds: 'p in "spin"', how: 'Not a voiced English b. Unaspirated: no puff of air. Hold a hand in front of your mouth: b should barely move it, p should.' },
+  { id: 'p', place: 'lips', hint: '[p]in', say: 'p', puff: true, sounds: 'p in "pin"', how: 'Aspirated, with a strong puff of air. The puff, not voicing, is what separates p from b.' },
+  { id: 'm', place: 'lips', hint: '[m]e', say: 'm', sounds: 'm in "me"', how: 'As in English.' },
+  { id: 'f', place: 'lips', hint: '[f]ar', say: 'f', sounds: 'f in "far"', how: 'As in English.' },
+  { id: 'd', place: 'tip', hint: 's[t]op', say: 'd', sounds: 't in "stop"', how: 'Unaspirated, no puff of air. Not a voiced English d.' },
+  { id: 't', place: 'tip', hint: '[t]op', say: 't', puff: true, sounds: 't in "top"', how: 'Aspirated, with a strong puff of air.' },
+  { id: 'n', place: 'tip', hint: '[n]o', say: 'n', sounds: 'n in "no"', how: 'As in English.' },
+  { id: 'l', place: 'tip', hint: '[l]eaf', say: 'l', sounds: 'l in "leaf"', how: 'A clear l at the start of the syllable. Mandarin has no "dark" l, because l never ends a syllable.' },
+  { id: 'g', place: 'back', hint: 's[k]in', say: 'g', sounds: 'k in "skin"', how: 'Unaspirated, no puff of air. Not a voiced English g.' },
+  { id: 'k', place: 'back', hint: '[k]in', say: 'k', puff: true, sounds: 'k in "kin"', how: 'Aspirated, with a strong puff of air.' },
+  { id: 'h', place: 'back', hint: 'lo[ch]', say: 'h', sounds: 'h, but rougher', how: 'Made further back than English h, with some friction, between h and the ch in Scottish "loch". Do not overdo the scrape.' },
+  { id: 'j', place: 'down', hint: '[j]eep', say: 'j', sounds: 'j in "jeep", tongue down', how: 'Tongue tip rests behind the lower front teeth while the middle of the tongue presses the roof of the mouth. Unaspirated. Only ever followed by i or ü.' },
+  { id: 'q', place: 'down', hint: '[ch]eap', say: 'ch', puff: true, sounds: 'ch in "cheap", tongue down', how: 'Not "kw". Same tongue position as j, but aspirated with a strong puff of air. Only ever followed by i or ü.' },
+  { id: 'x', place: 'down', hint: '[sh]eep', say: 'sh', sounds: 'between s and sh', how: 'Not "ks". Tongue tip behind the lower front teeth, lips spread, as in a whispered "she" said with a smile. Only ever followed by i or ü.' },
+  { id: 'zh', place: 'curled', hint: '[j]udge', say: 'j', sounds: 'j in "judge", tongue curled', how: 'Curl the tongue tip up toward the ridge behind the top teeth (retroflex). Unaspirated.' },
+  { id: 'ch', place: 'curled', hint: '[ch]urch', say: 'ch', puff: true, sounds: 'ch in "church", tongue curled', how: 'Same curled tongue as zh, aspirated with a strong puff of air.' },
+  { id: 'sh', place: 'curled', hint: '[sh]irt', say: 'sh', sounds: 'sh in "shirt", tongue curled', how: 'Same curled tongue as zh and ch.' },
+  { id: 'r', place: 'curled', hint: 'plea[s]ure', say: 'r', sounds: 's in "pleasure", tongue curled', how: 'Not the English r. Tongue curled as for sh, but voiced: halfway between the English r and the s in "pleasure".' },
+  { id: 'z', place: 'teeth', hint: 'ki[ds]', say: 'dz', sounds: 'ds in "kids"', how: 'Not an English z. Tongue tip at the back of the top teeth, unaspirated.' },
+  { id: 'c', place: 'teeth', hint: 'ca[ts]', say: 'ts', puff: true, sounds: 'ts in "cats"', how: 'Not "k" or "s". Like the ts in "cats", aspirated with a strong puff of air.' },
+  { id: 's', place: 'teeth', hint: '[s]un', say: 's', sounds: 's in "sun"', how: 'As in English.' },
+  { id: '', place: 'none', hint: '', say: '', sounds: 'no consonant', how: 'The syllable starts with its vowel. When that vowel is i, u or ü, the spelling adds y or w in front, which are not pronounced as separate sounds (see the note on that row).' },
 ];
 
-/** Finals in chart order, grouped by their first vowel. */
-export const FINALS: (PartInfo & { group: 'a' | 'i' | 'u' | 'ü' })[] = [
-  { group: 'a', id: 'a', sounds: 'a in "father"', how: 'Open and clear.' },
-  { group: 'a', id: 'o', sounds: 'o in "more"', how: 'Rounded lips. Only appears alone after b, p, m, f, where it sounds like "uo": bo ≈ "bwo".' },
-  { group: 'a', id: 'e', sounds: 'u in "duh"', how: 'Not "eh". Say "uh" with the tongue pulled back and the lips unrounded, close to the vowel in British "her" with no r.' },
-  { group: 'a', id: 'ai', sounds: '"eye"', how: 'As in English "eye".' },
-  { group: 'a', id: 'ei', sounds: '"ay" in "day"', how: 'Here the e sounds like "ay", not like the e in de.' },
-  { group: 'a', id: 'ao', sounds: '"ow" in "cow"', how: 'Not "ay-oh". Like the ow in "cow".' },
-  { group: 'a', id: 'ou', sounds: '"oh"', how: 'Like the o in "go".' },
-  { group: 'a', id: 'an', sounds: '"an" in "can" (front)', how: 'A front a, tongue forward, ending in n.' },
-  { group: 'a', id: 'en', sounds: '"un" in "under"', how: 'The e is a short "uh", ending in n.' },
-  { group: 'a', id: 'ang', sounds: '"ahng"', how: 'A back a as in "father", ending in ng. Keep it distinct from an.' },
-  { group: 'a', id: 'eng', sounds: '"ung" in "lung"', how: 'The e is a short "uh", ending in ng.' },
-  { group: 'a', id: 'ong', sounds: '"oong"', how: 'Not "ong" as in "song". The vowel is close to the oo in "book", ending in ng.' },
-  { group: 'a', id: 'er', sounds: '"ar" in American "are"', how: 'An "uh" with the tongue curled back. Only ever on its own, as in 二 èr or 儿 ér.' },
-  { group: 'i', id: 'i', sounds: '"ee" in "see"', how: 'After z, c, s and zh, ch, sh, r the i is a different sound (see the note on those cells).' },
-  { group: 'i', id: 'ia', sounds: '"yah"', how: 'i glides into a.' },
-  { group: 'i', id: 'ie', sounds: '"yeh"', how: 'Here e sounds like the e in "yes", not like the e in de.' },
-  { group: 'i', id: 'iao', sounds: '"yow"', how: 'i glides into ao, as in "meow".' },
-  { group: 'i', id: 'iou', written: 'iu', sounds: '"yo(u)"', how: 'Written iu after a consonant (liu, jiu), but pronounced i-o-u: there is a short o in the middle, clearest in the third and fourth tones. liù ≈ "lyoh".' },
-  { group: 'i', id: 'ian', sounds: '"yen"', how: 'Not "yan". The a is raised by the i before it and sounds like the e in "yes": tiān ≈ "tyen".' },
-  { group: 'i', id: 'in', sounds: '"een"', how: 'ee + n.' },
-  { group: 'i', id: 'iang', sounds: '"yahng"', how: 'i glides into ang. Unlike ian, the a stays open.' },
-  { group: 'i', id: 'ing', sounds: '"eeng"', how: 'ee + ng, often with a slight "uh" glide before the ng.' },
-  { group: 'i', id: 'iong', sounds: '"yoong"', how: 'i glides into ong.' },
-  { group: 'u', id: 'u', sounds: '"oo" in "too"', how: 'Lips well rounded. After j, q, x and y the letter u is really ü (see that row).' },
-  { group: 'u', id: 'ua', sounds: '"wah"', how: 'u glides into a.' },
-  { group: 'u', id: 'uo', sounds: '"wo"', how: 'u glides into o.' },
-  { group: 'u', id: 'uai', sounds: '"why"', how: 'u glides into ai.' },
-  { group: 'u', id: 'uei', written: 'ui', sounds: '"way"', how: 'Written ui after a consonant (gui, dui), but pronounced u-e-i: guì ≈ "gway". The e is clearest in the third and fourth tones.' },
-  { group: 'u', id: 'uan', sounds: '"wahn"', how: 'u glides into an. After j, q, x, y it is üan instead (see that row).' },
-  { group: 'u', id: 'uen', written: 'un', sounds: '"wun"', how: 'Written un after a consonant (dun, lun), but pronounced u-e-n: dùn ≈ "dwun". After j, q, x, y, un is ün instead.' },
-  { group: 'u', id: 'uang', sounds: '"wahng"', how: 'u glides into ang.' },
-  { group: 'u', id: 'ueng', sounds: '"wung"', how: 'Only exists as weng, with no consonant before it.' },
-  { group: 'ü', id: 'ü', sounds: 'French "u", German "ü"', how: 'Say "ee", then round your lips tightly without moving your tongue. Written u after j, q, x, y (ju, qu, xu, yu), and ü only after n and l, where nu and nü are different syllables.' },
-  { group: 'ü', id: 'üe', sounds: '"ü-eh"', how: 'ü glides into an e as in "yes". Written ue after j, q, x, y.' },
-  { group: 'ü', id: 'üan', sounds: '"ü-en"', how: 'ü glides into an a raised toward "e", as in ian. Written uan after j, q, x, y: juān, quán, xuǎn, yuàn.' },
-  { group: 'ü', id: 'ün', sounds: '"ü-n"', how: 'ü + n. Written un after j, q, x, y: jūn, qún, xùn, yún, which are not the same un as dun.' },
+export type FinalKind = 'simple' | 'compound' | 'nasal';
+
+export const FINAL_KINDS: { kind: FinalKind; title: string; text: string }[] = [
+  { kind: 'simple', title: 'Simple finals', text: 'one steady vowel' },
+  { kind: 'compound', title: 'Compound finals', text: 'the vowel moves' },
+  { kind: 'nasal', title: 'Nasal finals', text: 'end in n or ng' },
+];
+
+/**
+ * Finals in chart order. "-i" is the buzzing i of zi and shi: pinyin writes it
+ * like the i of bi, but it is another vowel, so it gets its own row.
+ */
+export const FINALS: (PartInfo & { kind: FinalKind })[] = [
+  { kind: 'simple', id: 'a', say: 'ah', sounds: 'a in "father"', how: 'Open and clear.' },
+  { kind: 'simple', id: 'o', say: 'wo', sounds: 'o in "more"', how: 'Rounded lips. Only appears alone after b, p, m, f, where it sounds like "uo": bo ≈ "bwo".' },
+  { kind: 'simple', id: 'e', say: 'uh', sounds: 'u in "duh"', how: 'Not "eh". Say "uh" with the tongue pulled back and the lips unrounded, close to the vowel in British "her" with no r.' },
+  { kind: 'simple', id: 'i', say: 'ee', sounds: '"ee" in "see"', how: 'As in English. The i written after z, c, s, zh, ch, sh and r is a different sound, on its own row.' },
+  { kind: 'simple', id: '-i', say: 'a buzz', sounds: 'a buzz, not "ee"', how: 'Written i, but a different sound from the i in bi or ji. There is no "ee" in it: keep the tongue where the consonant put it and just add voice. After z, c, s it buzzes like a z; after zh, ch, sh, r it is closer to an American "r".' },
+  { kind: 'simple', id: 'u', say: 'oo', sounds: '"oo" in "too"', how: 'Lips well rounded. After j, q, x and y the letter u is really ü (see that row).' },
+  { kind: 'simple', id: 'ü', say: 'ü', sounds: 'French "u", German "ü"', how: 'Say "ee", then round your lips tightly without moving your tongue. Written u after j, q, x, y (ju, qu, xu, yu), and ü only after n and l, where nu and nü are different syllables.' },
+  { kind: 'simple', id: 'er', say: 'ar', sounds: '"ar" in American "are"', how: 'An "uh" with the tongue curled back. Only ever on its own, as in 二 èr or 儿 ér.' },
+  { kind: 'compound', id: 'ai', say: 'eye', sounds: '"eye"', how: 'As in English "eye".' },
+  { kind: 'compound', id: 'ei', say: 'ay', sounds: '"ay" in "day"', how: 'Here the e sounds like "ay", not like the e in de.' },
+  { kind: 'compound', id: 'ao', say: 'ow (as in cow)', sounds: '"ow" in "cow"', how: 'Not "ay-oh". Like the ow in "cow".' },
+  { kind: 'compound', id: 'ou', say: 'oh', sounds: '"oh"', how: 'Like the o in "go".' },
+  { kind: 'compound', id: 'ia', say: 'yah', sounds: '"yah"', how: 'i glides into a.' },
+  { kind: 'compound', id: 'ie', say: 'yeh', sounds: '"yeh"', how: 'Here e sounds like the e in "yes", not like the e in de.' },
+  { kind: 'compound', id: 'iao', say: 'yow', sounds: '"yow"', how: 'i glides into ao, as in "meow".' },
+  { kind: 'compound', id: 'iou', say: 'yo', written: 'iu', sounds: '"yo(u)"', how: 'Written iu after a consonant (liu, jiu), but pronounced i-o-u: there is a short o in the middle, clearest in the third and fourth tones. liù ≈ "lyoh".' },
+  { kind: 'compound', id: 'ua', say: 'wah', sounds: '"wah"', how: 'u glides into a.' },
+  { kind: 'compound', id: 'uo', say: 'wo', sounds: '"wo"', how: 'u glides into o.' },
+  { kind: 'compound', id: 'uai', say: 'why', sounds: '"why"', how: 'u glides into ai.' },
+  { kind: 'compound', id: 'uei', say: 'way', written: 'ui', sounds: '"way"', how: 'Written ui after a consonant (gui, dui), but pronounced u-e-i: guì ≈ "gway". The e is clearest in the third and fourth tones.' },
+  { kind: 'compound', id: 'üe', say: 'ü-eh', sounds: '"ü-eh"', how: 'ü glides into an e as in "yes". Written ue after j, q, x, y.' },
+  { kind: 'nasal', id: 'an', say: 'ahn', sounds: '"ahn", tongue forward', how: 'A front a, tongue forward, ending in n.' },
+  { kind: 'nasal', id: 'en', say: 'un', sounds: '"un" in "under"', how: 'The e is a short "uh", ending in n.' },
+  { kind: 'nasal', id: 'ang', say: 'ahng', sounds: '"ahng"', how: 'A back a as in "father", ending in ng. Keep it distinct from an.' },
+  { kind: 'nasal', id: 'eng', say: 'ung', sounds: '"ung" in "lung"', how: 'The e is a short "uh", ending in ng.' },
+  { kind: 'nasal', id: 'ong', say: 'oong', sounds: '"oong"', how: 'Not "ong" as in "song". The vowel is close to the oo in "book", ending in ng.' },
+  { kind: 'nasal', id: 'ian', say: 'yen', sounds: '"yen"', how: 'Not "yan". The a is raised by the i before it and sounds like the e in "yes": tiān ≈ "tyen".' },
+  { kind: 'nasal', id: 'in', say: 'een', sounds: '"een"', how: 'ee + n.' },
+  { kind: 'nasal', id: 'iang', say: 'yahng', sounds: '"yahng"', how: 'i glides into ang. Unlike ian, the a stays open.' },
+  { kind: 'nasal', id: 'ing', say: 'eeng', sounds: '"eeng"', how: 'ee + ng, often with a slight "uh" glide before the ng.' },
+  { kind: 'nasal', id: 'iong', say: 'yoong', sounds: '"yoong"', how: 'i glides into ong.' },
+  { kind: 'nasal', id: 'uan', say: 'wahn', sounds: '"wahn"', how: 'u glides into an. After j, q, x, y it is üan instead (see that row).' },
+  { kind: 'nasal', id: 'uen', say: 'wun', written: 'un', sounds: '"wun"', how: 'Written un after a consonant (dun, lun), but pronounced u-e-n: dùn ≈ "dwun". After j, q, x, y, un is ün instead.' },
+  { kind: 'nasal', id: 'uang', say: 'wahng', sounds: '"wahng"', how: 'u glides into ang.' },
+  { kind: 'nasal', id: 'ueng', say: 'wung', sounds: '"wung"', how: 'Only exists as weng, with no consonant before it.' },
+  { kind: 'nasal', id: 'üan', say: 'ü-en', sounds: '"ü-en"', how: 'ü glides into an a raised toward "e", as in ian. Written uan after j, q, x, y: juān, quán, xuǎn, yuàn.' },
+  { kind: 'nasal', id: 'ün', say: 'ü-n', sounds: '"ü-n"', how: 'ü + n. Written un after j, q, x, y: jūn, qún, xùn, yún, which are not the same un as dun.' },
 ];
 
 /**
@@ -164,6 +199,9 @@ si sa se sai sao sou san sen sang seng song su suo sui suan sun`.split(/\s+/),
 
 export const ALL_SYLLABLES: readonly string[] = [...VALID];
 
+/** Initials whose written i is the buzzing "-i", never "ee". */
+const BUZZ_AFTER = ['z', 'c', 's', 'zh', 'ch', 'sh', 'r'];
+
 const ZERO_INITIAL_SPELLING: Record<string, string> = {
   i: 'yi', ia: 'ya', ie: 'ye', iao: 'yao', iou: 'you', ian: 'yan', in: 'yin',
   iang: 'yang', ing: 'ying', iong: 'yong',
@@ -183,6 +221,12 @@ export function spell(initial: string, final: string): string | null {
     s = ZERO_INITIAL_SPELLING[final] ?? final;
   } else {
     let f = final;
+    const buzzes = BUZZ_AFTER.includes(initial);
+    if (buzzes && f === 'i') return null;
+    if (f === '-i') {
+      if (!buzzes) return null;
+      f = 'i';
+    }
     const jqx = ['j', 'q', 'x'].includes(initial);
     // j, q, x only ever take i- and ü- finals: their "u" is always ü.
     if (jqx && f.startsWith('u')) return null;
@@ -203,6 +247,88 @@ export function parseSyllable(syllable: string): { initial: string; final: strin
     }
   }
   return null;
+}
+
+export interface SoundPart {
+  text: string;
+  /** "silent": written but not said. "real": said but not written, or not said as written. */
+  kind: 'plain' | 'silent' | 'real';
+}
+
+/** Finals whose sound differs from their letters after a consonant. [x] is what is really said. */
+const REAL_FINAL: Record<string, string> = {
+  e: '[uh]', o: '[u]o', iou: 'i[o]u', uei: 'u[e]i', uen: 'u[e]n', ian: 'i[e]n',
+  ong: '[oo]ng', iong: 'i[oo]ng',
+};
+
+/** The same for syllables with no consonant; (x) is a silent letter. */
+const REAL_ALONE: Record<string, string> = {
+  e: '[uh]', i: '(y)i', in: '(y)in', ing: '(y)ing', u: '(w)u',
+  ü: '(y)[ü]', üe: '(y)[ü]e', üan: '(y)[ü][e]n', ün: '(y)[ü]n',
+  ian: 'y[e]n', iong: 'y[oo]ng',
+};
+
+/** The same for j, q, x, where ü loses its dots. */
+const REAL_JQX: Record<string, string> = { ü: '[ü]', üe: '[ü]e', üan: '[ü][e]n', ün: '[ü]n' };
+
+/**
+ * A syllable as it is said, marked against how it is spelled: dui is d, u, a
+ * hidden e, i; yu is a silent y and an ü. Syllables that sound as written come
+ * back as one plain part.
+ */
+export function soundParts(initial: string, final: string): SoundPart[] {
+  const written = spell(initial, final);
+  if (!written) return [];
+  let marked: string | undefined;
+  if (initial === '') marked = REAL_ALONE[final];
+  else if (final === '-i') marked = `${initial}[${['z', 'c', 's'].includes(initial) ? 'z' : 'r'}]`;
+  else {
+    const f = (['j', 'q', 'x'].includes(initial) && REAL_JQX[final]) || REAL_FINAL[final];
+    if (f) marked = initial + f;
+  }
+  if (!marked) return [{ text: written, kind: 'plain' }];
+  return (marked.match(/\[[^\]]+\]|\([^)]+\)|[^[(]+/g) ?? []).map((t) =>
+    t[0] === '['
+      ? { text: t.slice(1, -1), kind: 'real' }
+      : t[0] === '('
+        ? { text: t.slice(1, -1), kind: 'silent' }
+        : { text: t, kind: 'plain' },
+  );
+}
+
+/** Whether a syllable is said differently from how it is spelled. */
+export function hasSpellingTrap(initial: string, final: string): boolean {
+  return soundParts(initial, final).some((p) => p.kind !== 'plain');
+}
+
+/** A syllable sounded out for an English reader, e.g. ["d", "way"] for dui. */
+export function sayLike(initial: string, final: string): string[] {
+  const ini = INITIALS.find((i) => i.id === initial)!;
+  const fin = FINALS.find((f) => f.id === final)!;
+  if (final === '-i') return [ini.say, ['z', 'c', 's'].includes(initial) ? 'zz' : 'rr'];
+  if (initial === '') return [final === 'o' ? 'aw' : fin.say];
+  return [ini.say, fin.say];
+}
+
+/**
+ * How one final is spelled on its own and after consonants: wei alone, but -ui
+ * in dui and gui. Null for finals that are always spelled the same.
+ */
+export function finalSpellings(
+  final: string,
+): { alone: string; joined: { ending: string; examples: string[] }[] } | null {
+  if (!ZERO_INITIAL_SPELLING[final]) return null;
+  const joined = new Map<string, string[]>();
+  for (const { id } of INITIALS) {
+    const s = id && spell(id, final);
+    if (!s) continue;
+    const ending = s.slice(id.length);
+    joined.set(ending, [...(joined.get(ending) ?? []), s]);
+  }
+  return {
+    alone: ZERO_INITIAL_SPELLING[final],
+    joined: [...joined].map(([ending, all]) => ({ ending, examples: all.slice(0, 3) })),
+  };
 }
 
 export interface SpecialNote {
@@ -291,14 +417,14 @@ export function specialNotes(initial: string, final: string): SpecialNote[] {
     });
   }
 
-  if (final === 'i' && ['z', 'c', 's'].includes(initial)) {
+  if (final === '-i' && ['z', 'c', 's'].includes(initial)) {
     notes.push({
       id: 'zi-buzz',
       title: 'This i is not "ee"',
       text: `After z, c and s the i is a buzzing continuation of the consonant: hold the ${initial} and voice it, with the tongue staying near the teeth. ${written} sounds like "${initial === 'z' ? 'dzz' : initial === 'c' ? 'tsz' : 'sz'}", never "${initial}ee".`,
     });
   }
-  if (final === 'i' && ['zh', 'ch', 'sh', 'r'].includes(initial)) {
+  if (final === '-i' && ['zh', 'ch', 'sh', 'r'].includes(initial)) {
     notes.push({
       id: 'zhi-buzz',
       title: 'This i is not "ee"',
