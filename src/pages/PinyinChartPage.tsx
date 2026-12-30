@@ -150,15 +150,29 @@ export function PinyinChartPage() {
       >
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
-            <tr>
+            {/* Axis names. The row is h-7 so the initials below can stick at top-7. */}
+            <tr className="h-7">
               <th
-                className="sticky top-0 left-0 z-30 px-2 py-2 text-xs font-normal text-left"
-                style={{ background: 'var(--bg-inset)', color: 'var(--text-tertiary)' }}
+                rowSpan={2}
+                scope="col"
+                className="sticky top-0 left-0 z-30 px-2 pb-2 text-xs font-semibold text-left align-bottom whitespace-nowrap"
+                style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
               >
-                final ↓ / initial →
+                Finals ↓
               </th>
+              <th
+                colSpan={COLUMNS.length}
+                scope="colgroup"
+                className="sticky top-0 z-20 h-7 p-0 text-xs font-semibold text-left"
+                style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)' }}
+              >
+                {/* Sticks beside the finals column, so it stays put when scrolling sideways. */}
+                <span className="sticky left-24 inline-block px-4">Initials →</span>
+              </th>
+            </tr>
+            <tr>
               {COLUMNS.map((i) => (
-                <th key={i.id || 'zero'} className="sticky top-0 z-20 p-0" style={{ background: 'var(--bg-inset)' }}>
+                <th key={i.id || 'zero'} className="sticky top-7 z-20 p-0" style={{ background: 'var(--bg-inset)' }}>
                   <button
                     onClick={() => setSelection({ kind: 'initial', id: i.id })}
                     className="w-full px-2 py-2 font-semibold"
